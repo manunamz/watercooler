@@ -9,6 +9,8 @@ import { record } from './speech/mic.js';
 import { Bubbles } from './ui/bubbles.js';
 import { Hud } from './ui/hud.js';
 import { Newspaper } from './ui/newspaper.js';
+import { FeedRail } from './ui/feed-rail.js';
+import { loadSocial, postTopic } from './social/sources.js';
 import { SettingsPanel } from './ui/settings-panel.js';
 
 const $ = (s) => document.querySelector(s);
@@ -43,9 +45,15 @@ const hud = new Hud({
   onMute: (m) => audio.setMuted(m),
 });
 const bubbles = new Bubbles(world, $('#bubbles'), S);
-const director = new Director({ world, audio, speech, bubbles, ui: { addLine: (e) => hud.addLine(e), toast: (m, k) => hud.toast(m, k), prefill: (t) => hud.prefill(t) }, settings: S });
+const director = new Director({ world, audio, speech, bubbles, ui: { addLine: (e) => hud.addLine(e), toast: (m, k) => hud.toast(m, k), prefill: (t) => hud.prefill(t), address: (n, stack) => hud.address(n, stack), talkingAbout: (id, who) => rail.talkingAbout(id, who) }, settings: S });
 director.setAgents(world.characters);
-bubbles.onTag = (c) => director.addressAgent(c);
+bubbles.onTag = (c, stack) => director.addressAgent(c, stack);
+// news mentions in what's said link to the story in the paper
+bubbles.articles = () => edition?.articles || [];
+hud.articles = () => edition?.articles || [];
+const openStory = (id) => { if (!edition) return; director.pause(true); if (!paper.openStory(id)) paper.open(); };
+bubbles.onStory = openStory;
+hud.onStory = openStory;
 hud.setMode(settings.playerMode);
 
 const paper = new Newspaper({
@@ -89,6 +97,35 @@ async function refreshNews(force = false) {
 }
 setInterval(() => refreshNews(false), 5 * 60_000);
 
+// --- the social feed rail ---------------------------------------------------------
+const rail = new FeedRail($('#hud'), {
+  onBringUp: (post) => { director.bringUpPost(postTopic(post)); },
+});
+function toggleFeed(on = !rail.shown) {
+  rail.show(on);
+  settings.social.show = on; saveSettings(settings);
+  if (on && !rail.posts.length) refreshSocial();
+}
+rail.onClose = () => toggleFeed(false);
+rail.collapse(!!settings.social.collapsed);
+rail.onCollapse = (c) => { settings.social.collapsed = c; saveSettings(settings); };
+hud.onFeed = () => toggleFeed();
+let socialTimer = null;
+async function refreshSocial() {
+  const enabled = (settings.social.sources || []).filter((s) => s.enabled);
+  if (!enabled.length) { rail.setPosts([]); director.setSocial([]); return; }
+  rail.status('Refreshing…');
+  const { posts, errors } = await loadSocial(settings.social);
+  rail.setPosts(posts);
+  director.setSocial(posts.map(postTopic));
+  rail.status(errors.length && !posts.length ? 'Couldn’t load' : '');
+  if (errors.length) console.warn('social feed:', errors.join('; '));
+  clearTimeout(socialTimer);
+  socialTimer = setTimeout(refreshSocial, Math.max(2, settings.social.refreshMins || 10) * 60_000);
+}
+rail.show(settings.social.show !== false);
+refreshSocial();
+
 // --- paper / settings ----------------------------------------------------------
 function openPaper() {
   if (!edition) { hud.toast('The paper hasn’t arrived yet.'); return; }
@@ -123,6 +160,7 @@ function changed(kind, arg) {
     case 'playerMode': hud.setMode(settings.playerMode); if (settings.playerMode === 'speech' && settings.sttEngine === 'whisper' && !speech.sttReady) speech.loadStt().catch(() => {}); break;
     case 'ttsEngine': if (settings.ttsEngine === 'kokoro' && !speech.ttsReady) speech.loadTts().catch(() => {}); break;
     case 'news': clearTimeout(newsTimer); newsTimer = setTimeout(() => refreshNews(true), 800); break;
+    case 'social': clearTimeout(socialTimer); socialTimer = setTimeout(refreshSocial, 600); rail.show(settings.social.show !== false); break;
     case 'refresh-news': refreshNews(true); break;
     case 'preview': preview(arg); break;
     case 'reset': save(); location.reload(); break;
@@ -188,8 +226,18 @@ async function toggleListen() {
 
 // --- world events ------------------------------------------------------------------
 world.on('newspaper', () => openPaper());
-world.on('agent', (c) => { director.addressAgent(c); c.react('happy', 0.4, 2); });
-world.on('hover', (p) => bubbles.hover(p?.kind === 'agent' ? p.character : null));
+world.on('agent', (c, stack) => { director.addressAgent(c, stack); c.react('happy', 0.4, 2); });
+world.on('hover', (p) => {
+  bubbles.hover(p?.kind === 'agent' ? p.character : null);
+  linkTip.hidden = p?.kind !== 'link';
+  if (p?.kind === 'link') linkTip.innerHTML = `<b>${p.link.label}</b><span>${p.link.hint || ''}</span>`;
+});
+// the little label that follows the pointer over a clickable prop
+const linkTip = document.createElement('div');
+linkTip.className = 'link-tip';
+linkTip.hidden = true;
+document.body.appendChild(linkTip);
+window.addEventListener('pointermove', (e) => { linkTip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`; });
 world.on('surprise', (kind, label) => director.onSurprise(kind, label));
 
 window.addEventListener('keydown', (e) => {
@@ -200,6 +248,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); hud.focusInput(); }
   else if (e.key === 'n' || e.key === 'N') openPaper();
   else if (e.key === 'l' || e.key === 'L') hud.toggleLog();
+  else if (e.key === 'f' || e.key === 'F') toggleFeed();
   else if (e.key === 'm' || e.key === 'M') $('[data-mute]').click();
   else if (e.key === ',') openSettings();
   else if ((e.key === 'v' || e.key === 'V') && !e.repeat) toggleListen();

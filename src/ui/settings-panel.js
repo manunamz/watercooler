@@ -1,6 +1,10 @@
 import { TEMPLATES, listModels, testProvider } from '../llm/providers.js';
 import { PERSONAS, personaByKey } from '../llm/personas.js';
-import { LIBRARY, PRESETS, presetSources } from '../news/feeds.js';
+import { LIBRARY, PRESETS, SECTION_NAMES, presetSources } from '../news/feeds.js';
+import { CLUSTERERS, RANKERS } from '../news/rank.js';
+import { BSKY_DISCOVER, NETWORKS } from '../social/sources.js';
+import { DEMO, demoNote } from '../demo.js';
+import { LOOK_OPTIONS, randomLook } from '../game/character.js';
 import { KOKORO_VOICES } from '../speech/speech.js';
 import { SKINS } from '../game/world.js';
 import { agentFromPersona, defaults } from '../settings.js';
@@ -14,6 +18,8 @@ export class SettingsPanel {
     this.root = root; this.settings = settings; this.save = save; this.onChange = onChange; this.speech = speech; this.audio = audio; this.toast = toast;
     this.tab = 'agents';
     this.models = {}; // providerId -> [ids]
+    this.modelState = {}; // providerId -> 'loading' | 'ok' | 'error'
+    this.typing = new Set(); // model fields switched to "Other…": 'a0', 'p2'…
     root.innerHTML = `
       <div class="panel-backdrop" data-close></div>
       <div class="panel" role="dialog" aria-label="Settings">
@@ -27,6 +33,8 @@ export class SettingsPanel {
     root.addEventListener('change', (e) => this.input(e, true));
     window.addEventListener('keydown', (e) => { if (this.isOpen && e.key === 'Escape') this.close(); });
     speech.onStatus(() => { if (this.isOpen && this.tab === 'voice') this.render(); });
+    // a re-render that arrived while you were typing waits until you leave the field
+    root.addEventListener('focusout', () => { if (this.pendingRender) setTimeout(() => { if (this.pendingRender && !this.editing()) this.render(); }, 0); });
   }
 
   get s() { return this.settings(); }
@@ -37,8 +45,50 @@ export class SettingsPanel {
   commit(kind) { this.save(); this.onChange(kind); }
 
   render() {
+    this.pendingRender = false;
     for (const b of this.root.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
     this.body.innerHTML = this[`tab_${this.tab}`]();
+    if (this.tab === 'agents' || this.tab === 'providers') for (const p of this.s.providers) this.loadModels(p);
+  }
+
+  editing() { const el = document.activeElement; return !!el && this.body.contains(el) && /^(INPUT|TEXTAREA)$/.test(el.tagName); }
+  softRender() { if (this.editing()) this.pendingRender = true; else this.render(); }
+
+  /** Fetches a provider's model list once (again after its URL or key changes), for the dropdowns. */
+  async loadModels(p, force = false) {
+    if (p.type === 'mock') return;
+    const key = `${p.baseUrl}|${p.apiKey ? 'k' : ''}`;
+    if (!force && (this.modelState[p.id] === 'loading' || this.modelKey?.[p.id] === key)) return;
+    (this.modelKey ||= {})[p.id] = key;
+    this.modelState[p.id] = 'loading';
+    try { this.models[p.id] = await listModels(p); this.modelState[p.id] = 'ok'; }
+    catch (err) { this.modelState[p.id] = 'error'; this.modelError = { ...this.modelError, [p.id]: err.message }; }
+    if (this.isOpen) this.softRender();
+  }
+
+  /**
+   * A model dropdown for provider `p`: its models (fetched), the current pick, and "Other…" to type
+   * an id. Falls back to a text box while the list can't be had. `attrs` names the setting it edits;
+   * `slot` remembers that this field was switched to typing.
+   */
+  modelPicker(p, value, attrs, slot, { inherit = null } = {}) {
+    const list = this.models[p?.id] || [];
+    const state = this.modelState[p?.id];
+    const ids = [...list];
+    if (value && !ids.includes(value)) ids.unshift(value);
+    if (!p || p.type === 'mock') return `<select ${attrs} disabled><option>Scripted lines</option></select>`;
+    if (this.typing.has(slot) || (state !== 'loading' && !list.length)) {
+      const hint = state === 'error' ? 'type a model id (couldn’t list them)' : 'type a model id';
+      return `<input ${attrs} list="dl-${esc(slot)}" placeholder="${inherit !== null ? `default: ${esc(inherit || 'none')}` : hint}" value="${esc(value)}" spellcheck="false">
+        <datalist id="dl-${esc(slot)}">${list.map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
+        ${list.length ? `<button class="ghost sm" data-act="model-list" data-slot="${esc(slot)}" title="Pick from the list">▾</button>` : ''}`;
+    }
+    return `<select ${attrs}>
+        ${inherit !== null ? `<option value="" ${!value ? 'selected' : ''}>Provider default${inherit ? ` (${esc(inherit)})` : ''}</option>` : ''}
+        ${state === 'loading' && !list.length ? '<option disabled>Loading models…</option>' : ''}
+        ${ids.map((m) => `<option value="${esc(m)}" ${m === value ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+        <option value="__other">Other…</option>
+      </select>`;
   }
 
   // --- tabs ------------------------------------------------------------------
@@ -57,10 +107,12 @@ export class SettingsPanel {
             <label>Name<input data-a="${i}" data-k="name" value="${esc(a.name)}" maxlength="24"></label>
             <label>Personality preset<select data-a="${i}" data-k="persona">${PERSONAS.map((p) => `<option value="${p.key}" ${p.key === a.persona ? 'selected' : ''}>${esc(p.name)} — ${esc(p.role)}</option>`).join('')}</select></label>
             <label>Role<input data-a="${i}" data-k="role" value="${esc(a.role)}" maxlength="60"></label>
+            <label>Usually brings up<select data-a="${i}" data-k="beat"><option value="" ${!a.beat ? 'selected' : ''}>Whatever’s on the front page</option>${SECTION_NAMES.map((n) => `<option value="${esc(n)}" ${n === a.beat ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
             <label>Model<span class="pair"><select data-a="${i}" data-k="providerId">${provOpts(a.providerId)}</select>
-              <input data-a="${i}" data-k="model" list="models-${esc(a.providerId)}" placeholder="provider default" value="${esc(a.model)}"></span></label>
+              ${this.modelPicker(s.providers.find((p) => p.id === a.providerId), a.model, `data-a="${i}" data-k="model"`, `a${i}`, { inherit: s.providers.find((p) => p.id === a.providerId)?.model || '' })}</span></label>
           </div>
           <label>Who they are<textarea data-a="${i}" data-k="bio" rows="2" maxlength="600">${esc(a.bio)}</textarea></label>
+          ${this.lookEditor(a, i)}
           <div class="row">
             <span class="lbl">Talks by</span>
             <div class="seg"><button data-a="${i}" data-set="mode" data-v="text" class="${a.mode !== 'speech' ? 'on' : ''}">💬 Text</button><button data-a="${i}" data-set="mode" data-v="speech" class="${a.mode === 'speech' ? 'on' : ''}">🔊 Speech</button></div>
@@ -68,15 +120,88 @@ export class SettingsPanel {
             <label class="inline ${a.mode === 'speech' ? '' : 'dim'}">Speed<input type="range" min="0.7" max="1.4" step="0.05" data-a="${i}" data-k="speed" value="${a.speed || 1}"></label>
             <button class="ghost" data-act="preview" data-a="${i}">▶ Hear</button>
             <span class="spacer"></span>
-            <button class="ghost" data-act="reroll" data-a="${i}">🎲 New look</button>
             <button class="ghost danger" data-act="remove" data-a="${i}" ${s.agents.length <= 1 ? 'disabled' : ''}>Remove</button>
           </div>
         </section>`).join('')}
-      ${s.providers.map((p) => `<datalist id="models-${esc(p.id)}">${(this.models[p.id] || []).map((m) => `<option value="${esc(m)}">`).join('')}${p.model ? `<option value="${esc(p.model)}">` : ''}</datalist>`).join('')}`;
+`;
+  }
+
+  /** The social feed: its sources, and adding one (Bluesky, Mastodon, or any feed read as posts). */
+  socialCard() {
+    const so = this.s.social;
+    const kind = this.newSocial || 'bluesky';
+    const desc = (x) => x.type === 'bluesky' ? (x.mode === 'timeline' ? `your timeline (${x.handle})` : x.mode === 'author' ? `posts by ${x.actor}` : x.feed === BSKY_DISCOVER ? 'Discover feed' : 'custom feed')
+      : x.type === 'mastodon' ? `${x.mode === 'home' ? 'your home timeline' : x.mode === 'tag' ? `#${x.tag}` : x.mode === 'local' ? 'local timeline' : 'trending'} on ${x.instance}` : x.url;
+    const fields = {
+      bluesky: `<select data-ns="mode"><option value="feed">Discover (no login)</option><option value="author">One account's posts</option><option value="timeline">My timeline (app password)</option></select>
+        <input data-ns="actor" placeholder="handle, e.g. nytimes.com (for one account)" spellcheck="false">
+        <input data-ns="handle" placeholder="your handle (for your timeline)" spellcheck="false">
+        <input data-ns="appPassword" type="password" placeholder="app password (Settings → App passwords)" autocomplete="off">`,
+      mastodon: `<input data-ns="instance" placeholder="instance, e.g. mastodon.social" spellcheck="false">
+        <select data-ns="mode"><option value="trends">Trending (no login)</option><option value="tag">A hashtag</option><option value="local">Local timeline</option><option value="home">My home timeline (token)</option></select>
+        <input data-ns="tag" placeholder="hashtag, e.g. news" spellcheck="false">
+        <input data-ns="token" type="password" placeholder="access token (Preferences → Development)" autocomplete="off">`,
+      rss: `<input class="grow" data-ns="url" placeholder="any RSS / Atom feed URL: a YouTube channel, a blog…" spellcheck="false">`,
+    };
+    return `
+      <section class="card">
+        <h4>Social feed</h4>
+        <p class="muted small">Posts scroll down the right side (📱, or F). Coworkers sometimes bring them up, and so can you. X, Facebook and Instagram have no API for reading your feed (X's is paid), so they aren't here.</p>
+        <div class="row"><label class="check"><input type="checkbox" data-social-show ${so.show !== false ? 'checked' : ''}> Show the feed</label>
+          <label class="inline">Refresh every<input type="number" min="2" max="240" data-social-num="refreshMins" value="${so.refreshMins || 10}"> min</label></div>
+        <ul class="sources">${(so.sources || []).map((x, i) => `
+          <li><label class="check"><input type="checkbox" data-social-src="${i}" ${x.enabled ? 'checked' : ''}> <b>${NETWORKS[x.type]?.icon || ''} ${esc(x.name || NETWORKS[x.type]?.name)}</b></label><span class="url">${esc(desc(x))}</span><button class="ghost danger sm" data-act="rm-social" data-v="${i}">✕</button></li>`).join('')}</ul>
+        <div class="row wrap add-social">
+          <select data-act="social-kind">${Object.entries(NETWORKS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v.icon} ${v.name === 'Feed' ? 'RSS / Atom feed' : v.name}</option>`).join('')}</select>
+          ${fields[kind]}
+          <button data-act="add-social">Add</button>
+        </div>
+      </section>`;
+  }
+
+  addSocial() {
+    const kind = this.newSocial || 'bluesky';
+    const v = (k) => this.body.querySelector(`[data-ns="${k}"]`)?.value.trim() || '';
+    const id = `${kind}-${Date.now().toString(36)}`;
+    let src;
+    if (kind === 'bluesky') {
+      const mode = v('mode');
+      if (mode === 'author' && !v('actor')) return this.toast?.('Which account? Type a handle.');
+      if (mode === 'timeline' && !(v('handle') && v('appPassword'))) return this.toast?.('Your timeline needs your handle and an app password.');
+      src = { id, type: 'bluesky', mode, feed: BSKY_DISCOVER, actor: v('actor'), handle: v('handle'), appPassword: v('appPassword'), name: mode === 'timeline' ? 'My Bluesky' : mode === 'author' ? `@${v('actor').replace(/^@/, '')}` : 'Bluesky Discover' };
+    } else if (kind === 'mastodon') {
+      const mode = v('mode'), instance = v('instance') || 'mastodon.social';
+      if (mode === 'home' && !v('token')) return this.toast?.('Your home timeline needs an access token.');
+      src = { id, type: 'mastodon', mode, instance, tag: v('tag').replace(/^#/, '') || 'news', token: v('token'), name: mode === 'home' ? `My ${instance}` : mode === 'tag' ? `#${v('tag').replace(/^#/, '') || 'news'}` : `${mode === 'local' ? 'Local' : 'Trending'} on ${instance}` };
+    } else {
+      if (!/^https?:\/\//.test(v('url'))) return this.toast?.('Paste a feed URL starting with http.');
+      src = { id, type: 'rss', url: v('url'), name: new URL(v('url')).hostname.replace(/^www\./, '') };
+    }
+    this.s.social.sources.push({ ...src, enabled: true });
+    this.commit('social'); this.render();
+  }
+
+  /** Pick a coworker's look: anything left alone comes from their random seed (🎲 rerolls that). */
+  lookEditor(a, i) {
+    const L = randomLook(a.lookSeed ?? 0, a.look);
+    const sel = (k, label) => `<label class="inline">${label}<select data-a="${i}" data-look="${k}">${Object.entries(LOOK_OPTIONS[k]).map(([v, n]) => `<option value="${v}" ${v === L[k] ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    const swatches = (k, list) => `<span class="swatches">${list.map((c) => `<button class="swatch ${c === L[k] ? 'on' : ''}" style="--c:${c}" data-a="${i}" data-look-set="${k}" data-v="${c}" aria-label="${k} ${c}"></button>`).join('')}</span>`;
+    return `
+          <div class="look">
+            <span class="bean-chip" style="--c:${L.color}"></span>
+            <div class="look-opts">
+              <div class="row"><span class="lbl">Color</span>${swatches('color', LOOK_OPTIONS.colors)}</div>
+              <div class="row">${sel('eyes', 'Eyes')}${sel('pupil', 'Pupils')}${sel('mouth', 'Mouth')}${sel('hat', 'Hat')}${sel('neck', 'Wear')}
+                <label class="check"><input type="checkbox" data-a="${i}" data-look-check="glasses" ${L.glasses ? 'checked' : ''}> Glasses</label></div>
+              <div class="row"><span class="lbl">Accent</span>${swatches('accent', LOOK_OPTIONS.accents)}
+                <span class="spacer"></span><button class="ghost" data-act="reroll" data-a="${i}">🎲 Surprise me</button></div>
+            </div>
+          </div>`;
   }
 
   tab_providers() {
     const s = this.s;
+    if (DEMO) return `<section class="card demo-card"><h4>Models</h4><p>${demoNote()}</p><p class="muted small">Running it yourself, each coworker can use Anthropic, OpenAI, OpenRouter, Groq, Gemini, or a local model through Ollama, LM Studio or llama.cpp.</p></section>`;
     return `
       <p class="lead">Point coworkers at a hosted model or one running on this computer. Keys stay in this browser and go only to the provider (through the game’s local server when it’s running).</p>
       ${s.providers.map((p, i) => p.type === 'mock' ? `
@@ -87,10 +212,9 @@ export class SettingsPanel {
             <label>API style<select data-p="${i}" data-k="type"><option value="openai" ${p.type === 'openai' ? 'selected' : ''}>OpenAI-compatible</option><option value="anthropic" ${p.type === 'anthropic' ? 'selected' : ''}>Anthropic</option></select></label>
             <label>Base URL<input data-p="${i}" data-k="baseUrl" value="${esc(p.baseUrl)}" placeholder="https://…/v1" spellcheck="false"></label>
             <label>API key${p.keyUrl ? ` <a href="${esc(p.keyUrl)}" target="_blank" rel="noopener noreferrer">get one ↗</a>` : ''}<input data-p="${i}" data-k="apiKey" type="password" value="${esc(p.apiKey || '')}" placeholder="${p.local ? 'not needed for local models' : esc(p.keyHint || '')}" autocomplete="off" spellcheck="false"></label>
-            <label>Default model<input data-p="${i}" data-k="model" list="pm-${esc(p.id)}" value="${esc(p.model)}" placeholder="pick or type a model id" spellcheck="false"></label>
+            <label>Default model<span class="pair">${this.modelPicker(p, p.model, `data-p="${i}" data-k="model"`, `p${i}`)}</span></label>
             <div class="btns"><button class="ghost" data-act="fetch-models" data-p="${i}">List models</button><button class="ghost" data-act="test" data-p="${i}">Test</button><button class="ghost danger" data-act="del-provider" data-p="${i}">Delete</button></div>
           </div>
-          <datalist id="pm-${esc(p.id)}">${(this.models[p.id] || []).map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
           <div class="status" data-status="${esc(p.id)}"></div>
         </section>`).join('')}
       <div class="row"><label class="inline">Add<select data-act="add-provider"><option value="">Choose a provider…</option>${TEMPLATES.map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join('')}</select></label></div>
@@ -99,6 +223,7 @@ export class SettingsPanel {
 
   tab_news() {
     const s = this.s, n = s.news;
+    if (DEMO) return `<section class="card demo-card"><h4>Today's paper</h4><p>The demo's paper is “what most Americans hear today” (NPR, CBS, NBC, ABC, Fox News and The New York Times, ranked by how many of them are running each story), refreshed every half hour. The feed is Bluesky's Discover and what's trending on mastodon.social.</p><p>${demoNote()} There you can point it at any RSS feed, Hacker News, your own Bluesky or Mastodon, and change how stories are ranked.</p></section>${this.socialCard().replace(/<ul class="sources">[\s\S]*$/, '</section>')}`;
     const enabled = new Set(n.sources.map((x) => x.url));
     const extras = LIBRARY.filter((l) => !enabled.has(l.url));
     return `
@@ -115,6 +240,15 @@ export class SettingsPanel {
         </div>
         ${extras.length ? `<div class="row wrap"><span class="muted">More:</span>${extras.map((l) => `<button class="chip sm" data-act="lib" data-v="${l.id}">+ ${esc(l.name)}</button>`).join('')}</div>` : ''}
       </section>
+      <section class="card">
+        <h4>Front page order</h4>
+        <div class="grid2">
+          <label>Rank by<select data-news-pick="ranker">${[...RANKERS.values()].map((r) => `<option value="${r.id}" ${r.id === (n.ranker || 'consensus') ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+            <span class="muted small">${esc((RANKERS.get(n.ranker) || RANKERS.get('consensus')).blurb)}</span></label>
+          <label>Group the same story by<select data-news-pick="clusterer">${[...CLUSTERERS.values()].map((c) => `<option value="${c.id}" ${c.id === (n.clusterer || 'keywords') ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        </div>
+      </section>
+      ${this.socialCard()}
       <div class="row">
         <label class="inline">Stories<input type="number" min="6" max="60" data-news="count" value="${n.count}"></label>
         <label class="inline">Refresh every<input type="number" min="5" max="1440" data-news="refreshMins" value="${n.refreshMins}"> min</label>
@@ -191,6 +325,7 @@ export class SettingsPanel {
     if (t.dataset.tab) { this.tab = t.dataset.tab; this.render(); return; }
     if (t.dataset.tabLink) { e.preventDefault(); this.tab = t.dataset.tabLink; this.render(); return; }
     if (t.dataset.set) { s.agents[+t.dataset.a][t.dataset.set] = t.dataset.v; this.commit('agents-soft'); this.render(); return; }
+    if (t.dataset.lookSet) { this.setLook(+t.dataset.a, t.dataset.lookSet, t.dataset.v); this.render(); return; }
     if (t.dataset.setG) { s[t.dataset.setG] = t.dataset.v; this.commit(t.dataset.setG); this.render(); return; }
     const act = t.dataset.act;
     if (!act) return;
@@ -206,7 +341,7 @@ export class SettingsPanel {
       }
       case 'agents-': s.agents.pop(); this.commit('agents'); this.render(); break;
       case 'remove': s.agents.splice(ai, 1); this.commit('agents'); this.render(); break;
-      case 'reroll': s.agents[ai].lookSeed = Math.floor(Math.random() * 1e9); this.commit('agents'); break;
+      case 'reroll': s.agents[ai].lookSeed = Math.floor(Math.random() * 1e9); s.agents[ai].look = {}; this.commit('agents'); this.render(); break;
       case 'preview': this.onChange('preview', s.agents[ai]); break;
       case 'all-provider': {
         const p = s.providers.find((x) => x.type !== 'mock') || s.providers[0];
@@ -215,11 +350,15 @@ export class SettingsPanel {
         if (chosen) { for (const a of s.agents) { a.providerId = chosen.id; a.model = ''; } this.commit('agents-soft'); this.render(); }
         break;
       }
+      case 'add-social': this.addSocial(); break;
+      case 'rm-social': this.s.social.sources.splice(+t.dataset.v, 1); this.commit('social'); this.render(); break;
+      case 'model-list': this.typing.delete(t.dataset.slot); this.render(); break;
       case 'fetch-models': {
         const p = s.providers[pi];
         this.status(p.id, 'Listing models…');
-        try { this.models[p.id] = await listModels(p); this.render(); this.status(p.id, `${this.models[p.id].length} models available. Pick one in “Default model”.`, 'ok'); }
-        catch (err) { this.status(p.id, `Couldn’t list models: ${err.message}`, 'err'); }
+        await this.loadModels(p, true);
+        if (this.modelState[p.id] === 'ok') this.status(p.id, `${this.models[p.id].length} models available. Pick one in “Default model”.`, 'ok');
+        else this.status(p.id, `Couldn’t list models: ${this.modelError?.[p.id] || 'no reply'}`, 'err');
         break;
       }
       case 'test': {
@@ -236,7 +375,7 @@ export class SettingsPanel {
         for (const a of s.agents) if (a.providerId === p.id) a.providerId = 'demo';
         this.commit('providers'); this.render(); break;
       }
-      case 'preset': s.news.preset = t.dataset.v; s.news.sources = presetSources(t.dataset.v); this.commit('news'); this.render(); break;
+      case 'preset': s.news.preset = t.dataset.v; s.news.sources = presetSources(t.dataset.v); s.news.ranker = PRESETS[t.dataset.v].ranker || 'consensus'; this.commit('news'); this.render(); break;
       case 'rm-src': s.news.sources.splice(+t.dataset.v, 1); s.news.preset = 'custom'; this.commit('news'); this.render(); break;
       case 'lib': { const l = LIBRARY.find((x) => x.id === t.dataset.v); s.news.sources.push({ ...l, enabled: true }); s.news.preset = 'custom'; this.commit('news'); this.render(); break; }
       case 'add-src': this.addSource(); break;
@@ -276,14 +415,32 @@ export class SettingsPanel {
     this.commit('news'); this.render();
   }
 
+  setLook(ai, k, v) {
+    const a = this.s.agents[ai];
+    a.look = { ...(a.look || {}), [k]: v };
+    this.commit('agents');
+  }
+
   input(e, isChange = false) {
     const t = e.target, s = this.s;
+    if (t.tagName === 'SELECT' && t.value === '__other') {
+      this.typing.add(t.dataset.a !== undefined ? `a${t.dataset.a}` : `p${t.dataset.p}`);
+      this.render();
+      this.body.querySelector(`input[data-k=model][${t.dataset.a !== undefined ? `data-a="${t.dataset.a}"` : `data-p="${t.dataset.p}"`}]`)?.focus();
+      return;
+    }
     if (t.dataset.opml !== undefined && t.files?.[0]) { this.importOpml(t.files[0]); return; }
+    if (t.dataset.act === 'social-kind' && isChange) { this.newSocial = t.value; this.render(); return; }
+    if (t.dataset.socialShow !== undefined) { s.social.show = t.checked; this.commit('social'); return; }
+    if (t.dataset.socialSrc !== undefined) { s.social.sources[+t.dataset.socialSrc].enabled = t.checked; this.commit('social'); return; }
+    if (t.dataset.socialNum && isChange) { s.social[t.dataset.socialNum] = Math.max(+t.min, Math.min(+t.max, +t.value || 10)); this.commit('social'); return; }
+    if (t.dataset.look && isChange) { this.setLook(+t.dataset.a, t.dataset.look, t.value); this.render(); return; }
+    if (t.dataset.lookCheck && isChange) { this.setLook(+t.dataset.a, t.dataset.lookCheck, t.checked); return; }
     if (t.dataset.a !== undefined && t.dataset.k) {
       const a = s.agents[+t.dataset.a], k = t.dataset.k;
       if (k === 'persona' && isChange) {
         const p = personaByKey(t.value);
-        Object.assign(a, { persona: p.key, name: p.name, role: p.role, bio: p.bio, quips: p.quips, temperament: { ...p.temperament }, pitch: p.pitch });
+        Object.assign(a, { persona: p.key, name: p.name, role: p.role, bio: p.bio, quips: p.quips, temperament: { ...p.temperament }, pitch: p.pitch, beat: agentFromPersona(p.key).beat });
         this.commit('agents'); this.render(); return;
       }
       a[k] = k === 'speed' ? +t.value : t.value;
@@ -295,9 +452,11 @@ export class SettingsPanel {
       const p = s.providers[+t.dataset.p];
       p[t.dataset.k] = t.value.trim();
       this.commit('providers');
+      if (isChange && (t.dataset.k === 'baseUrl' || t.dataset.k === 'apiKey')) this.loadModels(p);
       return;
     }
     if (t.dataset.src !== undefined) { s.news.sources[+t.dataset.src].enabled = t.checked; s.news.preset = 'custom'; this.commit('news'); return; }
+    if (t.dataset.newsPick) { s.news[t.dataset.newsPick] = t.value; this.commit('news'); this.render(); return; }
     if (t.dataset.news) { s.news[t.dataset.news] = Math.max(+t.min || 1, Math.min(+t.max || 999, +t.value || 0)); if (isChange) this.commit('news'); return; }
     if (t.dataset.g) { s[t.dataset.g] = t.value; this.commit('player'); return; }
     if (t.dataset.gb) { s[t.dataset.gb] = t.checked; this.commit('display'); return; }

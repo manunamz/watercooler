@@ -1,4 +1,6 @@
 import { EMOTION_EMOJI } from '../game/emotions.js';
+import { linkMentions } from '../news/mentions.js';
+import { DEMO, demoNote } from '../demo.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -10,26 +12,31 @@ export class Hud {
       <div class="hud-top">
         <div class="brand"><b>Watercooler</b><span class="clock"></span><span class="news-status"></span></div>
         <div class="tools">
-          <button data-paper title="Read the paper (N)">📰 <span>Paper</span></button>
           <button data-log title="Conversation log (L)">📜 <span>Log</span></button>
+          <button data-paper title="Read the paper (N)">📰 <span>Paper</span></button>
+          <button data-feed title="Social feed (F)">📱 <span>Feed</span></button>
           <button data-mute title="Mute (M)">🔊</button>
           <button data-settings title="Settings (,)">⚙ <span>Settings</span></button>
         </div>
       </div>
       <aside class="log" aria-label="Conversation log"><header><b>Conversation</b><button data-log aria-label="Close log">✕</button></header><ol></ol></aside>
       <div class="toasts" aria-live="polite"></div>
-      <div class="demo-hint" hidden>Your coworkers are in <b>demo mode</b> (scripted lines). <button data-connect>Connect a model</button><button data-dismiss aria-label="Dismiss">✕</button></div>
+      <div class="demo-hint" hidden>${DEMO ? `<span>${demoNote()}</span>` : 'Your coworkers are in <b>demo mode</b> (scripted lines). <button data-connect>Connect a model</button>'}<button data-dismiss aria-label="Dismiss">✕</button></div>
       <div class="chat">
         <div class="chips"></div>
         <form class="bar" autocomplete="off">
           <button type="button" class="mic" data-mic title="Talk (hold V)"><span class="ring"></span>🎤</button>
-          <input name="msg" placeholder="Say something… (@name to talk to someone)" maxlength="500" aria-label="Say something">
+          <input name="msg" placeholder="Say something… (@name, a few @names, or @all)" maxlength="500" aria-label="Say something">
           <button type="submit" class="send">Send</button>
         </form>
         <div class="speak-hint"></div>
       </div>`;
     this.input = root.querySelector('input[name=msg]');
     this.logEl = root.querySelector('.log');
+    this.logEl.addEventListener('click', (e) => {
+      const m = e.target.closest('a.mention');
+      if (m) { e.preventDefault(); this.onStory?.(m.dataset.story); }
+    });
     this.form = root.querySelector('form');
     this.mic = root.querySelector('[data-mic]');
     this.form.addEventListener('submit', (e) => { e.preventDefault(); const v = this.input.value.trim(); if (v) { onSend(v); this.input.value = ''; } });
@@ -39,6 +46,7 @@ export class Hud {
       if (!t) return;
       if (t.hasAttribute('data-paper')) onPaper();
       if (t.hasAttribute('data-log')) this.toggleLog();
+      if (t.hasAttribute('data-feed')) this.onFeed?.();
       if (t.hasAttribute('data-settings')) onSettings();
       if (t.hasAttribute('data-connect')) onSettings('providers');
       if (t.hasAttribute('data-dismiss')) { root.querySelector('.demo-hint').hidden = true; this.hintDismissed = true; }
@@ -58,7 +66,7 @@ export class Hud {
 
   setMode(mode) {
     this.root.classList.toggle('speech-mode', mode === 'speech');
-    this.input.placeholder = mode === 'speech' ? 'Or type here…' : 'Say something… (@name to talk to someone)';
+    this.input.placeholder = mode === 'speech' ? 'Or type here…' : 'Say something… (@name, a few @names, or @all)';
     this.root.querySelector('.speak-hint').textContent = mode === 'speech' ? 'Click the mic or hold V, talk, then pause.' : '';
   }
 
@@ -91,6 +99,20 @@ export class Hud {
 
   hideSuggestions() { this.root.querySelector('.chips').classList.add('used'); }
 
+  /**
+   * Points the message at a coworker by its leading @mentions: a click swaps them for `@name`,
+   * shift+click adds `@name` to them (so you can talk to several). What you've typed stays.
+   */
+  address(name, stack = false) {
+    const v = this.input.value;
+    const tag = `@${name}`;
+    const lead = v.match(/^\s*((?:@[^\s,]+[\s,]*)+)/);
+    const rest = lead ? v.slice(lead[0].length) : v.trimStart();
+    const tags = stack && lead ? lead[1].trim().split(/[\s,]+/) : [];
+    if (!tags.some((t) => t.toLowerCase() === tag.toLowerCase())) tags.push(tag);
+    this.prefill(`${tags.join(' ')} ${rest}`);
+  }
+
   prefill(text) { this.input.value = text; this.input.focus(); this.input.setSelectionRange(text.length, text.length); }
   focusInput() { this.input.focus(); }
 
@@ -104,7 +126,7 @@ export class Hud {
     const time = new Date(entry.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     li.innerHTML = `<div class="who"><b>${esc(entry.name)}</b>${entry.emotion && entry.who !== 'player' ? ` <span class="emo">${EMOTION_EMOJI[entry.emotion] || ''} ${esc(entry.emotion)}</span>` : ''}<time>${time}</time></div>
       ${entry.thought && s.showThoughts ? `<div class="thought">💭 ${esc(entry.thought)}</div>` : ''}
-      <div class="said">${esc(entry.text)}</div>`;
+      <div class="said">${entry.who === 'player' ? esc(entry.text) : linkMentions(entry.text, this.articles?.() || [])}</div>`;
     const ol = this.logEl.querySelector('ol');
     ol.appendChild(li);
     while (ol.children.length > 200) ol.firstChild.remove();

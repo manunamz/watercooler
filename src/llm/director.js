@@ -77,12 +77,33 @@ export class Director {
     return { provider: p, model: agent.spec.model || p.model || '' };
   }
 
+  /**
+   * A story for `agent` to bring up: usually one from their beat (the section they follow) that
+   * nobody's talked about yet, else the next undiscussed story, else anything.
+   */
+  topicFor(agent, beatChance = 0.8) {
+    // now and then it's something they saw scrolling instead of in the paper
+    const posts = (this.social || []).filter((x) => !this.discussed.has(x.id) && x !== this.topic);
+    if (posts.length && Math.random() < (this.s.socialChance ?? 0.3)) {
+      // the liveliest of the newest few
+      const pickFrom = posts.slice(0, 12).sort((a, b) => (b.post.likes + b.post.reposts * 2) - (a.post.likes + a.post.reposts * 2));
+      return pickFrom[Math.floor(Math.random() * Math.min(3, pickFrom.length))];
+    }
+    const arts = this.edition?.articles || [];
+    const fresh = arts.filter((x) => !this.discussed.has(x.id) && x !== this.topic);
+    const beat = agent?.spec.beat;
+    const mine = beat ? fresh.filter((x) => x.section === beat) : [];
+    return (mine.length && Math.random() < beatChance ? mine[0] : fresh[0]) || pick(arts);
+  }
+
   start() {
     if (this.started) return;
     this.started = true;
     setTimeout(() => {
       if (this.history.length || !this.agents.length) return;
       const first = this.agents[0];
+      // the opener is usually the day's top story, sometimes the first one off their beat
+      if (first.spec.beat && Math.random() < 0.4) { this.topic = this.topicFor(first, 1); this.discussed.add(this.topic.id); }
       this.enqueue(first, 'open');
       if (this.agents.length > 1 && Math.random() < 0.75) this.enqueue(this.pickOther([first]), 'followup');
     }, 1800);
@@ -107,13 +128,25 @@ export class Director {
     this.planReplies(text);
   }
 
+  /** Social posts from the feed rail (as topics, see social/sources.js postTopic). */
+  setSocial(topics) { this.social = topics || []; }
+
+  /** The player brings up a post from the feed rail. */
+  bringUpPost(t) {
+    this.topic = t;
+    this.discussed.add(t.id);
+    const p = t.post;
+    this.playerSays(`Did you see this ${p.network === 'rss' ? 'post' : `post on ${p.network === 'bluesky' ? 'Bluesky' : 'Mastodon'}`} from ${p.author.name}? “${t.title}”`);
+  }
+
   bringUp(article) {
     this.topic = article;
     this.discussed.add(article.id);
     this.playerSays(`Did you all see this one? “${article.title}”${article.source ? ` (${article.source})` : ''}`);
   }
 
-  addressAgent(c) { this.ui.prefill?.(`@${c.spec.name} `); }
+  /** Click talks to one coworker (replacing whoever you'd picked); shift+click adds them to the list. */
+  addressAgent(c, stack = false) { if (this.ui.address) this.ui.address(c.spec.name, stack); else this.ui.prefill?.(`@${c.spec.name} `); }
 
   onSurprise(kind, label) {
     this.event = { label, until: this.world.t + 4 };
@@ -157,17 +190,34 @@ export class Director {
     return Math.random() < 0.65 ? pool[0] : pick(pool);
   }
 
+  /** Who the player is talking to: named coworkers (in the order named), and whether it's everyone. */
+  addressees(text) {
+    const lower = text.toLowerCase();
+    const named = this.mentioned(text).sort((a, b) => lower.indexOf(a.spec.name.toLowerCase()) - lower.indexOf(b.spec.name.toLowerCase()));
+    const all = /(^|\s)@(all|everyone|everybody|team|here)\b/i.test(text);
+    const everyone = all || /\b(every(one|body)|you all|all of you|y'?all|guys|folks|team)\b/i.test(text);
+    return { named, all, everyone };
+  }
+
   planReplies(text) {
     if (!this.agents.length) return;
-    const named = this.mentioned(text);
-    const everyone = /\b(every(one|body)|you all|y'?all|guys|folks|team)\b/i.test(text);
-    const first = named[0] || this.pickOther(this.agents.length > 1 ? [this.lastAgentSpeaker()].filter(Boolean) : []);
-    const turns = [first];
-    for (const n of named.slice(1)) if (!turns.includes(n)) turns.push(n);
+    const { named, all, everyone } = this.addressees(text);
     const n = this.agents.length;
-    if (turns.length < n && (everyone ? Math.random() < 0.9 : Math.random() < (n >= 3 ? 0.55 : 0.4))) turns.push(this.pickOther(turns));
-    if (turns.length < n && n >= 3 && (everyone ? Math.random() < 0.6 : Math.random() < 0.2)) turns.push(this.pickOther(turns));
-    turns.forEach((a, i) => this.enqueue(a, i === 0 ? 'reply' : 'followup'));
+    let turns;
+    if (all) {
+      // @all: everyone answers, whoever was named first, the rest by who's been quiet longest
+      turns = [...named];
+      while (turns.length < n) turns.push(this.pickOther(turns));
+    } else if (named.length > 1) {
+      // several named: each of them answers, and nobody else butts in
+      turns = named;
+    } else {
+      turns = [named[0] || this.pickOther(n > 1 ? [this.lastAgentSpeaker()].filter(Boolean) : [])];
+      if (turns.length < n && (everyone ? Math.random() < 0.9 : Math.random() < (n >= 3 ? 0.55 : 0.4))) turns.push(this.pickOther(turns));
+      if (turns.length < n && n >= 3 && (everyone ? Math.random() < 0.6 : Math.random() < 0.2)) turns.push(this.pickOther(turns));
+    }
+    const group = all ? 'all' : named.length > 1 ? named : null;
+    turns.forEach((a, i) => this.enqueue(a, i === 0 ? 'reply' : group ? 'answer' : 'followup', { group }));
   }
 
   enqueue(agent, kind, extra = {}) {
@@ -179,6 +229,8 @@ export class Director {
 
   next() {
     this.active = this.queue.shift() || null;
+    const tp = this.active && (this.active.topic || (this.active.kind !== 'event' ? this.topic : null));
+    if (tp?.post) this.ui.talkingAbout?.(tp.post.id, this.active.agent.spec.name);
     if (!this.active) { for (const a of this.agents) { a.speaking = false; a.thinking = false; } this.world.focus = null; return; }
     const t = this.active;
     t.activeAt = this.world.t;
@@ -219,7 +271,13 @@ export class Director {
       const sum = (a.summary || '').slice(0, cur ? 600 : 160);
       return `${i + 1}. ${a.title} (${a.source}${a.coverage?.length > 1 ? `, also covered by ${a.coverage.length - 1} other outlets` : ''})${sum ? `: ${sum}` : ''}${cur ? '   <-- the story on the table right now' : ''}`;
     });
-    return `Today's headlines, which you skimmed this morning (${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}):\n${lines.join('\n')}`;
+    let out = `Today's headlines, which you skimmed this morning (${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}):\n${lines.join('\n')}`;
+    const social = (this.social || []).slice(0, 8);
+    if (social.length) {
+      const cur = this.topic?.post ? this.topic : null;
+      out += `\n\nPosts going around on social media that you may have scrolled past:\n${social.map((t) => `- ${t.source}: "${t.title}"${cur && t.id === cur.id ? '   <-- the post on the table right now' : ''}`).join('\n')}`;
+    }
+    return out;
   }
 
   buildPrompt(turn) {
@@ -227,7 +285,7 @@ export class Director {
     const others = this.agents.filter((x) => x !== a).map((x) => `${x.spec.name} (${x.spec.role || 'coworker'})`);
     const player = s.playerName || 'You';
     const system = [
-      `You are ${a.spec.name}, ${a.spec.role ? `${a.spec.role}. ` : ''}${a.spec.bio}`,
+      `You are ${a.spec.name}, ${a.spec.role ? `${a.spec.role}. ` : ''}${a.spec.bio}${a.spec.beat ? ` You follow ${a.spec.beat} news more closely than most and tend to steer toward it.` : ''}`,
       `You're standing around the office water cooler making small talk about today's news with ${others.length ? `${others.join(', ')} and ` : ''}${player}, a coworker.`,
       this.world.skin?.flavor || '',
       'Talk like a real person at work: short, casual, specific, a bit of personality. Have genuine opinions that fit your character, and feel free to disagree, tease, ask questions, or change your mind. Be a decent coworker. Only claim facts that are in the headlines or that are common knowledge; if you don’t know details, say so like a person would. No emojis, no markdown, no stage directions, never mention being an AI.',
@@ -239,12 +297,16 @@ export class Director {
     const prev = this.history[this.history.length - 1];
     let ask;
     const topic = turn.topic || this.topic;
+    const groupLabel = (group, me) => group === 'all' ? 'everyone' : `you and ${group.filter((g) => g !== me).map((g) => g.spec.name).join(' and ')}`;
+    // a story from the paper, or a post someone saw scrolling
+    const about = topic?.post ? `this post you saw on your phone, by ${topic.source}: "${topic.post.text.slice(0, 400)}"` : `this story: "${topic?.title}"`;
     switch (turn.kind) {
-      case 'open': ask = `You just walked up to the water cooler. Greet ${player} casually and bring up this story: "${topic?.title}". Say what you heard and what you make of it.`; break;
-      case 'newtopic': ask = `There's been a lull. Bring up a different story from today's headlines, naturally, like you saw it this morning: "${topic?.title}".`; break;
+      case 'open': ask = `You just walked up to the water cooler. Greet ${player} casually and bring up ${about}. Say what you heard and what you make of it.`; break;
+      case 'newtopic': ask = topic?.post ? `There's been a lull. Bring up ${about}. Mention it naturally, like you were scrolling this morning, and say what you make of it.` : `There's been a lull. Bring up a different story from today's headlines, naturally, like you saw it this morning: "${topic?.title}".`; break;
       case 'followup': ask = `Jump in after ${prev?.name || 'them'}: react to what was just said. Agree, push back, add something, or crack a joke. Don't repeat points already made.`; break;
       case 'event': ask = `Something weird just happened: ${turn.label} appeared in the water cooler jug for a few seconds and then vanished. React in one short line, in character.`; break;
-      default: ask = `${prev?.name || player} just spoke. Respond, mostly to ${player}, in character.`;
+      case 'answer': ask = `${player} asked ${groupLabel(turn.group, a)}, and ${prev?.name || 'someone'} just answered. Now give ${player} your own answer: you can build on or disagree with what's been said, but don't repeat it.`; break;
+      default: ask = `${prev?.name || player} just spoke. Respond, mostly to ${player}, in character.${turn.group ? ` ${player} was asking ${groupLabel(turn.group, a)}, so others will answer too; just give yours.` : ''}`;
     }
     const prompt = `${recent ? `The conversation so far:\n${recent}\n\n` : 'Nobody has said anything yet.\n\n'}It's your turn, ${a.spec.name}. ${ask}\n\n${FORMAT}`;
     return { system, prompt };
@@ -328,9 +390,10 @@ export class Director {
         if (last && last.who !== 'player' && this.agents.length > 1 && Math.random() < 0.45) {
           this.enqueue(this.pickOther([this.lastAgentSpeaker()]), 'followup');
         } else {
-          const fresh = this.edition.articles.find((x) => !this.discussed.has(x.id) && x !== this.topic) || pick(this.edition.articles);
+          const who = this.pickOther([this.lastAgentSpeaker()].filter(Boolean));
+          const fresh = this.topicFor(who);
           this.topic = fresh;
-          this.enqueue(this.pickOther([this.lastAgentSpeaker()].filter(Boolean)), 'newtopic', { topic: fresh });
+          this.enqueue(who, 'newtopic', { topic: fresh });
         }
       }
     } else if (this.active || this.queue.length) this.idleT = 0;

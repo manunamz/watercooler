@@ -1,11 +1,14 @@
 // Talks to the local API (server/api.js) when it's there; the game still runs
 // as a static page without it, with fewer feeds and only CORS-friendly models.
 
+import { DEMO } from './demo.js';
+
 let apiOk = null;
 
 export function api(path) { return path; }
 
 export async function hasApi() {
+  if (DEMO) return false; // the demo site has no proxy
   if (apiOk !== null) return apiOk;
   try {
     const r = await fetch('/api/health', { cache: 'no-store' });

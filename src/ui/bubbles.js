@@ -2,12 +2,22 @@
 
 import * as THREE from 'three';
 import { EMOTION_EMOJI } from '../game/emotions.js';
+import { linkMentions } from '../news/mentions.js';
 
 export class Bubbles {
   constructor(world, root, settings) {
     this.world = world; this.root = root; this.settings = settings;
     this.items = new Map();
     world.frameHooks.push(() => this.update());
+    /** Today's stories, so what's said can link to them (set from main). */
+    this.articles = () => [];
+    // a news mention in a bubble opens that story in the paper
+    root.addEventListener('click', (e) => {
+      const a = e.target.closest('a.mention');
+      if (!a) return;
+      e.preventDefault();
+      this.onStory?.(a.dataset.story);
+    });
   }
 
   setAgents(chars) {
@@ -21,8 +31,8 @@ export class Bubbles {
         <div class="speech" aria-live="polite"><span class="text"></span><span class="wave"><i></i><i></i><i></i><i></i><i></i></span></div>
         <div class="tag"><span class="emo"></span><span class="name"></span></div>`;
       el.querySelector('.name').textContent = c.spec.name;
-      el.style.setProperty('--accent', `#${new THREE.Color(c.look.shirt).getHexString()}`);
-      el.querySelector('.tag').addEventListener('click', () => this.onTag?.(c));
+      el.style.setProperty('--bean', c.look.color);
+      el.querySelector('.tag').addEventListener('click', (e) => this.onTag?.(c, e.shiftKey));
       this.root.appendChild(el);
       this.items.set(c, { el, thought: el.querySelector('.thought'), speech: el.querySelector('.speech'), emo: el.querySelector('.emo'), fadeAt: 0, thoughtFade: 0, pos: { x: -999, y: -999 } });
     }
@@ -47,7 +57,11 @@ export class Bubbles {
 
   speech(c, text, { fade = false, captions = true } = {}) {
     const it = this.items.get(c); if (!it) return;
-    it.speech.querySelector('.text').textContent = captions ? (text || '') : '';
+    const el = it.speech.querySelector('.text');
+    if (!captions || !text) el.textContent = '';
+    // re-link only when the words change (the typewriter adds a few at a time)
+    else if (el.dataset.raw !== text) { el.innerHTML = linkMentions(text, this.articles()); el.dataset.raw = text; }
+    if (!captions || !text) delete el.dataset.raw;
     it.speech.classList.toggle('voice-only', !captions);
     it.speech.classList.toggle('on', !!text);
     it.speech.classList.toggle('fading', false);
@@ -76,7 +90,7 @@ export class Bubbles {
       if (it.fadeAt && now > it.fadeAt) { it.speech.classList.add('fading'); if (now > it.fadeAt + 600) { it.speech.classList.remove('on', 'fading'); it.fadeAt = 0; } }
       if (it.thoughtFade && now > it.thoughtFade) { it.thought.classList.remove('on'); it.thoughtFade = 0; }
       if (!this.settings().showEmotions) it.emo.classList.remove('on');
-      c.headWorld(v); v.y += 0.2;
+      c.topWorld(v);
       const p = this.world.project(v);
       if (p.behind) { it.el.style.opacity = '0'; continue; }
       it.el.style.opacity = '';

@@ -1,9 +1,11 @@
-// News: fetch feeds, parse them, cluster the same story across outlets, rank,
+// News: fetch feeds, parse them, hand them to the clusterer and ranker (rank.js),
 // and fill in images. The default ("what most Americans hear today") is a
 // blend of big US outlets across the spectrum, ranked by how many of them are
 // running the story plus Google News' US top-stories order as a tiebreak.
 
 import { api, hasApi } from '../net.js';
+import { rankItems } from './rank.js';
+import { DEMO, demoData } from '../demo.js';
 
 export const LIBRARY = [
   { id: 'npr', name: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml', group: 'US mainstream' },
@@ -24,8 +26,8 @@ export const LIBRARY = [
 
 export const PRESETS = {
   us: { name: 'What most Americans hear today', ids: ['npr', 'cbs', 'nbc', 'abc', 'fox', 'nyt', 'gnews'] },
-  hn: { name: 'Hacker News', ids: ['hn'] },
-  tech: { name: 'Tech mix', ids: ['hn', 'verge', 'ars', 'tc', 'lobsters'] },
+  hn: { name: 'Hacker News', ids: ['hn'], ranker: 'hot' },
+  tech: { name: 'Tech mix', ids: ['hn', 'verge', 'ars', 'tc', 'lobsters'], ranker: 'hot' },
   world: { name: 'World news', ids: ['bbcworld', 'bbcus', 'npr', 'nyt', 'gnews'] },
 };
 
@@ -33,26 +35,17 @@ export function presetSources(id) {
   return PRESETS[id].ids.map((sid) => ({ ...LIBRARY.find((l) => l.id === sid), enabled: true }));
 }
 
-const STOP = new Set('a an the and or but of to in on at for from by with as is are was were be been being it its this that these those has have had will would can could should may might says said say new news live update updates after over into about than more most up down out off not no yes how why what who when where which while amid during his her their our your my he she they we you i us than vs just get gets got report reports video watch photos'.split(' '));
-
-function tokens(title) {
-  return [...new Set(title.toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
-    .filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, '')))];
-}
-
-function similarity(a, b) {
-  if (!a.length || !b.length) return 0;
-  const set = new Set(a);
-  let inter = 0;
-  for (const w of b) if (set.has(w)) inter++;
-  return inter / Math.min(a.length, b.length) * 0.6 + inter / new Set([...a, ...b]).size * 0.4;
-}
-
 const decoder = typeof document !== 'undefined' ? document.createElement('textarea') : null;
 export function cleanText(html, max = 420) {
   if (!html) return '';
   let s = String(html).replace(/<!\[CDATA\[|\]\]>/g, '').replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ');
   if (decoder) { decoder.innerHTML = s; s = decoder.value; }
+  // no DOM (on a server): the common entities by hand
+  else s = s.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|rsquo|lsquo|rdquo|ldquo|mdash|ndash|hellip);/gi, (m, e) => {
+    const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', mdash: '—', ndash: '–', hellip: '…' };
+    if (e[0] === '#') return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1));
+    return named[e.toLowerCase()] ?? m;
+  });
   s = s.replace(/\s+/g, ' ').trim();
   if (s.length > max) s = `${s.slice(0, max).replace(/\s+\S*$/, '')}…`;
   return s;
@@ -156,6 +149,9 @@ const SECTIONS = [
   ['Culture', /\b(movie|film|music|album|tv|show|netflix|disney|celebrity|star|actor|actress|singer|book|art|fashion|holiday|thanksgiving|christmas|recipe|food|travel)\b/i],
 ];
 
+/** Every section the paper can have, in page order after the front. */
+export const SECTION_NAMES = [...SECTIONS.map(([name]) => name), 'U.S.'];
+
 export function sectionFor(a) {
   const text = `${a.title} ${(a.cats || []).join(' ')} ${a.summary || ''}`;
   for (const [name, re] of SECTIONS) if (re.test(a.title) || re.test((a.cats || []).join(' '))) return name;
@@ -163,60 +159,14 @@ export function sectionFor(a) {
   return 'U.S.';
 }
 
-export function rank(items, { count = 24 } = {}) {
-  const now = Date.now();
-  const clusters = [];
-  const sorted = [...items].sort((a, b) => (a.signal - b.signal) || (b.published - a.published));
-  for (const it of sorted) {
-    it.tok = tokens(it.title);
-    let best = null, bestS = 0;
-    for (const c of clusters) {
-      const s = similarity(it.tok, c.tok);
-      if (s > bestS) { bestS = s; best = c; }
-    }
-    if (best && bestS >= 0.42) { best.items.push(it); best.tok = [...new Set([...best.tok, ...it.tok])].slice(0, 40); }
-    else clusters.push({ items: [it], tok: it.tok });
-  }
-  const scored = clusters.map((c) => {
-    const real = c.items.filter((i) => !i.signal);
-    const outlets = new Set(c.items.map((i) => i.source));
-    const g = c.items.find((i) => i.signal);
-    const newest = Math.max(...c.items.map((i) => i.published || 0));
-    const hours = newest ? (now - newest) / 3600_000 : 24;
-    const hn = c.items.find((i) => i.points);
-    const topRank = Math.min(...real.map((i) => i.rank ?? 30), 30);
-    let score = outlets.size * 3 + (g ? Math.max(0, 40 - g.rank) / 8 : 0) + Math.max(0, 30 - hours) / 6 + Math.max(0, 15 - topRank) / 6;
-    if (hn) score += Math.log10(1 + hn.points) * 3;
-    const pool = real.length ? real : c.items;
-    const lead = [...pool].sort((a, b) => (!!b.image - !!a.image) || ((b.summary || '').length - (a.summary || '').length))[0];
-    return {
-      id: hashId(lead.url),
-      title: lead.title,
-      url: lead.url,
-      summary: lead.summary,
-      image: lead.image || (pool.find((i) => i.image) || {}).image || '',
-      source: lead.source,
-      published: newest,
-      coverage: [...outlets],
-      also: pool.filter((i) => i !== lead).slice(0, 4).map((i) => ({ source: i.source, url: i.url, title: i.title })),
-      comments: hn?.comments, points: hn?.points, commentCount: hn?.commentCount,
-      cats: lead.cats,
-      score,
-    };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  // Google-only stories make the paper only if there's room
-  const out = scored.slice(0, count);
+/** Clusters and ranks feed items into the edition's articles (see rank.js for the strategies). */
+export async function rank(items, { count = 24, ranker, clusterer } = {}) {
+  const out = await rankItems(items, { count, ranker, clusterer });
   out.forEach((a) => { a.section = sectionFor(a); });
   return out;
 }
 
-function hashId(s) {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-  return h.toString(36);
-}
-
+// the demo site serves only the images in its current edition and feed; locally, any image
 export function proxied(url) { return url ? api(`/api/img?url=${encodeURIComponent(url)}`) : ''; }
 
 async function enrich(articles, onProgress) {
@@ -245,8 +195,9 @@ async function enrich(articles, onProgress) {
 const CACHE = 'watercooler.edition.v1';
 
 export async function loadEdition(news, { force = false, onStatus } = {}) {
+  if (DEMO) { onStatus?.('Picking up the paper…'); return finalize(await demoData('edition')); }
   const sources = (news.sources || []).filter((s) => s.enabled);
-  const sig = sources.map((s) => s.url).sort().join('|') + `#${news.count}`;
+  const sig = sources.map((s) => s.url).sort().join('|') + `#${news.count}#${news.ranker || 'consensus'}#${news.clusterer || 'keywords'}`;
   if (!force) {
     try {
       const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
@@ -260,7 +211,7 @@ export async function loadEdition(news, { force = false, onStatus } = {}) {
   }));
   const items = results.flat();
   if (!items.length) throw new Error(errors.length ? `Couldn't load any feeds (${errors.slice(0, 3).join('; ')})` : 'No stories found');
-  const articles = rank(items, { count: news.count || 24 });
+  const articles = await rank(items, { count: news.count || 24, ranker: news.ranker, clusterer: news.clusterer });
   onStatus?.('Finding photos…');
   let done = 0;
   await enrich(articles.slice(0, Math.min(articles.length, 30)), () => onStatus?.(`Finding photos… ${++done}`));

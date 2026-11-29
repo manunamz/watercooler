@@ -25,15 +25,16 @@ export class Newspaper {
       <div class="paper-backdrop" data-close></div>
       <div class="paper-wrap" role="dialog" aria-label="Today's newspaper">
         <div class="paper-bar">
-          <button class="pbtn" data-prev aria-label="Previous page">‹</button>
           <span class="pnum"></span>
-          <button class="pbtn" data-next aria-label="Next page">›</button>
           <span class="spacer"></span>
           <button class="pbtn wide" data-refresh title="Fetch the latest stories">↻ Refresh</button>
           <button class="pbtn wide" data-md title="Download as markdown">⤓ Markdown</button>
           <button class="pbtn" data-close aria-label="Close">✕</button>
         </div>
-        <div class="paper-stage"><div class="sheet"></div></div>
+        <div class="paper-stage"><div class="sheet"></div>
+          <button class="turn prev" data-prev aria-label="Previous page"><span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+          <button class="turn next" data-next aria-label="Next page"><span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+        </div>
         <div class="paper-hint">← → to turn pages · click a headline to read it · 💬 to bring it up at the cooler</div>
       </div>`;
     this.sheet = root.querySelector('.sheet');
@@ -88,6 +89,23 @@ export class Newspaper {
     this.root.querySelector('[data-next]').focus({ preventScroll: true });
   }
 
+  /** Opens the paper at a story: its own page (a section page over the front's briefs), scrolled to and lit up. */
+  openStory(id) {
+    if (!this.edition) return false;
+    const has = (p, full) => (full ? [p.lead, ...(p.seconds || []), ...(p.stories || [])] : p.briefs || []).some((a) => a?.id === id);
+    let n = this.pages.findIndex((p) => has(p, true));
+    if (n < 0) n = this.pages.findIndex((p) => has(p, false));
+    if (n < 0) return false;
+    this.page = n;
+    if (!this.isOpen) this.open(); else this.render();
+    const el = this.sheet.querySelector(`[data-story="${CSS.escape(id)}"]`) || [...this.sheet.querySelectorAll('.briefs a')].find((a) => a.closest('li') && this.pages[n].briefs?.some((b) => b.id === id && a.textContent === b.title));
+    if (el) {
+      el.scrollIntoView({ block: 'center' });
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    }
+    return true;
+  }
+
   close() {
     if (!this.isOpen) return;
     this.root.classList.remove('open');
@@ -122,7 +140,7 @@ export class Newspaper {
     const url = esc(safeUrl(a.url));
     const cov = a.coverage?.length > 1 ? ` · ${a.coverage.length} outlets` : '';
     const hn = a.points ? ` · ▲${a.points}${a.comments ? ` · <a href="${esc(safeUrl(a.comments))}" target="_blank" rel="noopener noreferrer">${a.commentCount || 0} comments</a>` : ''}` : '';
-    return `<article class="story s-${size}">
+    return `<article class="story s-${size}" data-story="${esc(a.id)}">
       ${this.img(a, size === 'l' ? 'big' : '')}
       <h3><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></h3>
       <div class="meta">${esc(a.source)}${a.published ? ` · ${ago(a.published)}` : ''}${cov}${hn}</div>
