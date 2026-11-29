@@ -1,83 +1,25 @@
-// Geography of the procedural San Francisco: coastlines, hills, islands, and height lookups.
-// Units are meters in city space (before CITY_YAW); the street datum is GROUND.
-import { clamp, noise2 } from '../../util.js';
+// Geography of the SF skin, backed by the baked elevation grid (see data.js). City space is meters
+// around our tower: x east, z south. The office floor is y = 0, the street at the tower's foot is
+// y = GROUND, and sea level is y = SEA.
 
-export const ELEV = 150;
-export const GROUND = -ELEV;
-export const SEA = GROUND - 2;
+// --- composition: accurate, but cozy ----------------------------------------------------------------
+export const COMPOSE = {
+  /** How high the office floor is above the street (about forty floors). */
+  elev: 150,
+  /** Hills drawn this much taller than life, so Telegraph, Russian and Nob Hill read from up here. */
+  hills: 1.3,
+  /** The Golden Gate drawn this much bigger than life (towers, deck height and width; not its length). */
+  bridge: 2.3,
+  /** Within `capRange` of the window, in the view cone, buildings are squashed softly toward
+   *  capBase + capSlope * distance meters (so near towers don't wall off the view; landmarks excepted). */
+  capRange: 2800, capBase: 28, capSlope: 0.05,
+  /** Buildings everywhere drawn this much taller than their data (a touch, for the diorama look). */
+  heights: 1.08,
+};
 
-
-// --- geography -------------------------------------------------------------
-export const SF = [[900, 3200], [900, 400], [760, 0], [640, -600], [560, -950], [300, -1380], [-150, -1620], [-800, -1700], [-1500, -1760], [-2400, -1820], [-3200, -1900], [-4000, -1980], [-4550, -2120], [-5100, -1700], [-6000, -800], [-6800, 0], [-6800, 3200]];
-export const MARIN = [[-4600, -3350], [-3700, -3600], [-2700, -4100], [-2100, -4800], [-1900, -6000], [-2200, -11000], [-12000, -11000], [-12000, -2600], [-6200, -2700], [-5200, -3050]];
-export const EAST = [[5200, 3200], [5000, -800], [5600, -3500], [6400, -11000], [14000, -11000], [14000, 3200]];
-export const ISLANDS = [
-  { x: -700, z: -3150, r: 130, h: 30 },   // Alcatraz
-  { x: 2900, z: -650, r: 420, h: 110 },  // Yerba Buena
-  { x: -1500, z: -5700, r: 950, h: 240 }, // Angel Island
-];
-export const TREASURE = { x0: 2550, x1: 3450, z0: -1750, z1: -1080 };
-
-export function inPoly(x, z, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, zi] = poly[i], [xj, zj] = poly[j];
-    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-export const HILLS = [
-  [-280, -1360, 80, 230], [-1100, -1300, 85, 300], [-700, -700, 95, 360], [-2300, -1150, 105, 520],
-  [-2900, 700, 260, 800], [-4200, -1450, 90, 600], [-1700, -200, 70, 600], [-3600, 0, 120, 900],
-];
-export const n2 = noise2(21);
-
-export function landHeight(x, z) {
-  let h = 4;
-  for (const [hx, hz, hh, hr] of HILLS) h += hh * Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (hr * hr));
-  return h + n2(x / 400, z / 400) * 10;
-}
-
-// height above the street datum (GROUND), or negative for sea floor
-export function terrain(x, z) {
-  if (inPoly(x, z, SF)) {
-    const edge = distToPoly(x, z, SF);
-    return Math.min(landHeight(x, z), 2 + edge * 0.6);
-  }
-  if (inPoly(x, z, MARIN)) {
-    const edge = distToPoly(x, z, MARIN);
-    return Math.min(140 + n2(x / 900, z / 900) * 380 + n2(x / 300, z / 300) * 60, 3 + edge * 1.4);
-  }
-  if (inPoly(x, z, EAST)) {
-    const edge = distToPoly(x, z, EAST);
-    return Math.min(10 + Math.max(0, x - 7500) * 0.12 + n2(x / 700, z / 700) * 60, 2 + edge * 0.4);
-  }
-  if (x > TREASURE.x0 && x < TREASURE.x1 && z > TREASURE.z0 && z < TREASURE.z1) return 4;
-  for (const is of ISLANDS) {
-    const d = Math.hypot(x - is.x, z - is.z);
-    if (d < is.r) return is.h * Math.cos((d / is.r) * Math.PI / 2) ** 0.8 + 2 + n2(x / 120, z / 120) * is.h * 0.2;
-  }
-  return -18;
-}
-
-export function distToPoly(x, z, poly) {
-  let best = Infinity;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [ax, az] = poly[j], [bx, bz] = poly[i];
-    const dx = bx - ax, dz = bz - az;
-    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-    best = Math.min(best, Math.hypot(x - (ax + dx * t), z - (az + dz * t)));
-  }
-  return best;
-}
-
-export const groundY = (x, z) => GROUND + Math.max(0, terrain(x, z));
-
-
-// The city is turned so we look roughly north-west: the Golden Gate ahead-left with Marin behind it,
-// Coit Tower, Transamerica and Alcatraz ahead-right.
-export const CITY_YAW = -0.62;
+// The city is turned so the window looks north-west: the Golden Gate ahead-left with the Marin
+// headlands behind it, Transamerica dead ahead, Coit Tower, Pier 39 and Alcatraz ahead-right.
+export const CITY_YAW = -0.82;
 const CY = Math.cos(CITY_YAW), SY = Math.sin(CITY_YAW);
 /** City (x, z) to room-space (x, z): the room looks down -z. */
 export const toWorld = (x, z) => [x * CY + z * SY, -x * SY + z * CY];
@@ -87,3 +29,42 @@ export function inView(x, z) {
   const d = Math.hypot(wx, wz) || 1;
   return wz < -0.05 * d || (wx < 0 && wz < 0.35 * d);
 }
+
+export let GROUND = -COMPOSE.elev;
+export let SEA = GROUND - 4;
+let G = null; // { x0, z0, step, w, h, dem(Float32) }
+let M = null; // projection
+let E0 = 0;
+
+export function setGeo(data) {
+  const h = data.header, g = h.dem;
+  const dem = new Float32Array(data.dem.length);
+  for (let i = 0; i < dem.length; i++) dem[i] = data.dem[i] * g.scale;
+  G = { x0: g.x0, z0: g.z0, step: g.step, w: g.w, h: g.h, dem };
+  M = { lat0: h.origin.lat, lon0: h.origin.lon, mx: h.mx, my: h.my };
+  E0 = Math.max(0, rawElev(0, 0));
+  GROUND = -COMPOSE.elev;
+  SEA = GROUND - E0 * COMPOSE.hills;
+}
+export const geoReady = () => !!G;
+
+/** Latitude/longitude to city (x, z). */
+export const ll = (lat, lon) => [(lon - M.lon0) * M.mx, -(lat - M.lat0) * M.my];
+
+/** Elevation above sea level in meters (bathymetry is negative), bilinear from the grid. */
+export function rawElev(x, z) {
+  const fx = (x - G.x0) / G.step, fz = (z - G.z0) / G.step;
+  const i = Math.max(0, Math.min(G.w - 2, Math.floor(fx))), j = Math.max(0, Math.min(G.h - 2, Math.floor(fz)));
+  const u = Math.max(0, Math.min(1, fx - i)), v = Math.max(0, Math.min(1, fz - j));
+  const d = G.dem, w = G.w;
+  return (d[j * w + i] * (1 - u) + d[j * w + i + 1] * u) * (1 - v) + (d[(j + 1) * w + i] * (1 - u) + d[(j + 1) * w + i + 1] * u) * v;
+}
+/** y of the terrain surface (the sea floor where it's under water). */
+export const surfaceY = (x, z) => SEA + rawElev(x, z) * COMPOSE.hills;
+/** y to stand things on: the ground, or the water surface. */
+export const groundY = (x, z) => Math.max(SEA, surfaceY(x, z));
+export const isWater = (x, z) => rawElev(x, z) < 0.4;
+/** Height above the street datum, negative under water (the old procedural API). */
+export const terrain = (x, z) => (isWater(x, z) ? -10 : groundY(x, z) - GROUND);
+/** Extent of the elevation grid, for the terrain mesh. */
+export const demGrid = () => G;

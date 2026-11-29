@@ -23,3 +23,20 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+San Francisco map data (public/sf/city.bin, used by the SF high-rise skin)
+
+Map data © OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+The data is available under the Open Database License (ODbL) 1.0,
+https://opendatacommons.org/licenses/odbl/1-0/. public/sf/city.bin is a Derivative
+Database of OpenStreetMap data (building footprints and heights, streets, parks,
+water, piers, trees and cable car tracks, projected and simplified by
+scripts/bake-sf.js) and is made available under the same license. The bake script
+is the means to reproduce it.
+
+Elevation in the same file comes from AWS Terrain Tiles (Tilezen / Mapzen),
+https://registry.opendata.aws/terrain-tiles/ . In this area they are derived from
+USGS 3D Elevation Program (3DEP) data, which is in the public domain (U.S. Geological
+Survey), with NOAA coastal relief / ETOPO1 bathymetry for the bay (public domain).

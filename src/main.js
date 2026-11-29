@@ -270,6 +270,7 @@ function renderTitle() {
       <div class="row"><button class="link" data-title-settings>Coworkers, models & news…</button></div>
       <p class="status">Getting the paper…</p>
       <p class="fine">Runs in your browser. Models are yours to choose: hosted, local, or none.</p>
+      <p class="fine">SF skyline: map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL); elevation from USGS 3DEP via AWS Terrain Tiles.</p>
     </div>`;
 }
 renderTitle();

@@ -4,10 +4,11 @@
 
 import * as THREE from 'three';
 import { canvasTexture, cyl, place, radialSprite, tint, vc } from '../../util.js';
-import { GROUND, SEA } from './geo.js';
+import { GROUND, SEA, ll } from './geo.js';
 import { rb, mergeGeos } from './kit.js';
 
 export function buildBlimp(ctx) {
+  const [bx0, bz0] = ll(37.8085, -122.4300); // over the bay off Fort Mason
   const { group, updaters, night } = ctx;
   const g = new THREE.Group();
   const skin = canvasTexture(256, 64, (c, w, h) => {
@@ -40,8 +41,8 @@ export function buildBlimp(ctx) {
   // a slow lazy ellipse over the north waterfront, in front of the window
   updaters.push((dt, t) => {
     const a = t * 0.012 + 1.2;
-    g.position.set(-1350 + Math.cos(a) * 700, GROUND + 330 + Math.sin(t * 0.07) * 6, -1650 + Math.sin(a) * 320);
-    g.rotation.y = Math.atan2(-Math.sin(a) * 700, Math.cos(a) * 320);
+    g.position.set(bx0 + Math.cos(a) * 800, GROUND + 330 + Math.sin(t * 0.07) * 6, bz0 + Math.sin(a) * 360);
+    g.rotation.y = Math.atan2(-Math.sin(a) * 800, Math.cos(a) * 360);
     g.rotation.z = Math.sin(t * 0.3) * 0.02;
   });
   return { envMat };
@@ -66,7 +67,7 @@ export function buildPlane(ctx) {
   // a long straight pass high across the view every few minutes
   updaters.push((dt, t) => {
     const u = ((t + 40) % 150) / 150;
-    const a = new THREE.Vector3(-9000, GROUND + 2100, -2500), b = new THREE.Vector3(7000, GROUND + 1900, -5200);
+    const a = new THREE.Vector3(-14000, GROUND + 2300, -2000), b = new THREE.Vector3(9000, GROUND + 2000, -9800);
     plane.position.lerpVectors(a, b, u);
     plane.visible = u < 0.97;
     plane.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
@@ -76,7 +77,7 @@ export function buildPlane(ctx) {
 
 // Karl the Fog: banks of squashed white billows that pile up on the headlands and spill through
 // the Gate under the bridge, drifting east and breathing slowly. A few soft sprites fill them in.
-export function buildFog(ctx, quality) {
+export function buildFog(ctx, quality, gx, gz) {
   const { group, updaters, r } = ctx;
   const banks = [];
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false, roughness: 1, fog: true });
@@ -95,13 +96,13 @@ export function buildFog(ctx, quality) {
   };
   const N = quality === 'low' ? 0.5 : 1;
   // under the Golden Gate and out in the strait
-  mkBank(-5200, SEA + 22, -2780, 900, 700, 40, Math.round(40 * N));
-  mkBank(-4300, SEA + 16, -2850, 700, 500, 30, Math.round(26 * N));
+  mkBank(gx - 650, SEA + 22, gz, 900, 700, 40, Math.round(40 * N));
+  mkBank(gx + 280, SEA + 16, gz - 60, 700, 500, 30, Math.round(26 * N));
   // over the Marin headlands, poured over the ridge
-  mkBank(-5600, GROUND + 330, -3600, 1600, 700, 90, Math.round(40 * N));
-  mkBank(-3600, GROUND + 260, -4100, 1200, 500, 70, Math.round(26 * N));
+  mkBank(gx - 1100, GROUND + 330, gz - 1300, 1600, 700, 90, Math.round(40 * N));
+  mkBank(gx + 1000, GROUND + 260, gz - 1700, 1200, 500, 70, Math.round(26 * N));
   // and creeping in over the Presidio and the western hills
-  mkBank(-6400, GROUND + 200, -1400, 1600, 1400, 90, Math.round(40 * N));
+  mkBank(gx - 2400, GROUND + 160, gz + 1500, 1600, 1400, 90, Math.round(40 * N));
   updaters.push((dt, t) => {
     for (const b of banks) {
       const d = b.userData;
@@ -116,13 +117,13 @@ export function buildFog(ctx, quality) {
   const wisps = [];
   for (let i = 0; i < (quality === 'low' ? 14 : 30); i++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: r.range(0.3, 0.55), fog: true }));
-    const x = r.range(-6200, -3600), z = r.range(-3400, -1900);
+    const x = r.range(gx - 1700, gx + 900), z = r.range(gz - 700, gz + 700);
     sp.position.set(x, SEA + r.range(15, 120), z);
     const sc = r.range(300, 700); sp.scale.set(sc, sc * 0.22, 1);
     sp.userData = { x, v: r.range(6, 14) };
     group.add(sp); wisps.push(sp);
   }
-  updaters.push((dt) => { for (const w of wisps) { w.position.x += w.userData.v * dt; if (w.position.x > -3400) w.position.x = -6400; } });
+  updaters.push((dt) => { for (const w of wisps) { w.position.x += w.userData.v * dt; if (w.position.x > gx + 1200) w.position.x = gx - 1900; } });
   return { mat, sprites: wisps };
 }
 

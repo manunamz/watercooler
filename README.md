@@ -87,8 +87,14 @@ Pakistan's military announced Sunday that it will send troops...
 - `src/speech/`: the Kokoro + Whisper worker, mic capture
 - `src/ui/`: HUD, bubbles, newspaper, settings
 - `server/api.js`: feed / page-meta / image / LLM proxy, shared by `vite` and `server.js`
+- `scripts/bake-sf.js`: bakes the SF skin's city from OpenStreetMap and elevation data into `public/sf/city.bin` (run once, cached in `tmp/`; the game never queries at runtime)
 - `scripts/check.js`: headless smoke test of every skin (`yarn dev`, then `yarn check`; `OLLAMA_MODEL=mistral SAY="…"` to run a real conversation); `scripts/speech-check.js` round-trips Kokoro → Whisper
 
-Sound is all synthesized, and all art is procedural: there are no assets.
+Sound is all synthesized, and all art is procedural. The one data asset is the SF skin's city, `public/sf/city.bin`.
+
+## Credits
+
+- The SF skin's city (buildings, streets, parks, water, piers, trees, cable car tracks) is built from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/). The baked file `public/sf/city.bin` is a derived database and is likewise available under the ODbL; `scripts/bake-sf.js` regenerates it.
+- Its terrain comes from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Tilezen), which here are USGS 3DEP elevation data (public domain), with NOAA bathymetry for the bay.
 
 The look (toon shading, ink outlines, the bean-shaped coworkers with their headsets and antenna lights, the cream-and-ink UI) follows [Agent Office](https://github.com/AgentSystemLabs/agent-office), used under its MIT license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
