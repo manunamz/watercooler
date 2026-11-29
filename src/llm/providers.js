@@ -12,6 +12,28 @@ export const TEMPLATES = [
   { key: 'custom', type: 'openai', name: 'Custom (OpenAI-compatible)', baseUrl: '', model: '' },
 ];
 
+/** Model ids to offer before a provider's own list can be fetched (no key yet). */
+export const KNOWN_MODELS = {
+  anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'],
+};
+
+/** A provider settings entry from a template, with a model picked from `models` if given. */
+export function providerFrom(tpl, models = []) {
+  const model = models.length && !models.includes(tpl.model) ? models[0] : tpl.model;
+  return { id: `${tpl.key}-${Date.now().toString(36)}`, type: tpl.type, name: tpl.name, baseUrl: tpl.baseUrl, model, apiKey: '', keyHint: tpl.keyHint, keyUrl: tpl.keyUrl, local: tpl.local };
+}
+
+/** Which local model servers (Ollama, LM Studio, llama.cpp) are running here, and their models. */
+export async function detectLocal() {
+  const found = await Promise.all(TEMPLATES.filter((t) => t.local).map(async (tpl) => {
+    try {
+      const models = await Promise.race([listModels({ type: 'openai', baseUrl: tpl.baseUrl }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 2500))]);
+      return models.length ? { tpl, models } : null;
+    } catch { return null; }
+  }));
+  return found.filter(Boolean);
+}
+
 export const DEMO_PROVIDER = { id: 'demo', type: 'mock', name: 'Demo (offline, scripted)', builtin: true };
 
 async function* sse(res) {

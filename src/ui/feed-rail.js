@@ -26,7 +26,7 @@ export class FeedRail {
     this.el = document.createElement('aside');
     this.el.className = 'feed-rail';
     this.el.setAttribute('aria-label', 'Social feed');
-    this.el.innerHTML = `<header data-feed-fold role="button" tabindex="0" aria-expanded="true" title="Collapse or expand the feed"><b>📱 The feed</b><span class="badge" hidden></span><span class="status"></span><span class="fold" aria-hidden="true">▾</span><button data-feed-close aria-label="Hide the feed" title="Hide (F)">✕</button></header><div class="scroller"><div class="posts"></div></div>`;
+    this.el.innerHTML = `<header data-feed-fold role="button" tabindex="0" aria-expanded="true" title="Collapse or expand the feed"><span class="title"><span class="fold" aria-hidden="true">▾</span><b>📱 The feed</b></span><span class="badge" hidden></span><span class="status"></span><button data-feed-close aria-label="Hide the feed" title="Hide (F)">✕</button></header><div class="scroller"><div class="posts"></div></div>`;
     this.badge = this.el.querySelector('.badge');
     this.unseen = 0;
     root.appendChild(this.el);

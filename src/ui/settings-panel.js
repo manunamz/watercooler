@@ -1,4 +1,4 @@
-import { TEMPLATES, listModels, testProvider } from '../llm/providers.js';
+import { KNOWN_MODELS, TEMPLATES, detectLocal, listModels, providerFrom, testProvider } from '../llm/providers.js';
 import { PERSONAS, personaByKey } from '../llm/personas.js';
 import { LIBRARY, PRESETS, SECTION_NAMES, presetSources } from '../news/feeds.js';
 import { CLUSTERERS, RANKERS } from '../news/rank.js';
@@ -48,7 +48,14 @@ export class SettingsPanel {
     this.pendingRender = false;
     for (const b of this.root.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
     this.body.innerHTML = this[`tab_${this.tab}`]();
-    if (this.tab === 'agents' || this.tab === 'providers') for (const p of this.s.providers) this.loadModels(p);
+    if (this.tab === 'agents' || this.tab === 'providers') {
+      for (const p of this.s.providers) this.loadModels(p);
+      // look for Ollama / LM Studio / llama.cpp running here (again each time Settings opens)
+      if (!this.probing && Date.now() - (this.probedAt || 0) > 20_000) {
+        this.probing = true;
+        detectLocal().then((r) => { this.local = r; this.probedAt = Date.now(); this.probing = false; if (this.isOpen && r.length) this.softRender(); });
+      }
+    }
   }
 
   editing() { const el = document.activeElement; return !!el && this.body.contains(el) && /^(INPUT|TEXTAREA)$/.test(el.tagName); }
@@ -57,6 +64,8 @@ export class SettingsPanel {
   /** Fetches a provider's model list once (again after its URL or key changes), for the dropdowns. */
   async loadModels(p, force = false) {
     if (p.type === 'mock') return;
+    // a hosted provider can't list its models without a key (the known ones fill in meanwhile)
+    if (!p.local && !p.apiKey && !/localhost|127\.0\.0\.1/.test(p.baseUrl || '')) return;
     const key = `${p.baseUrl}|${p.apiKey ? 'k' : ''}`;
     if (!force && (this.modelState[p.id] === 'loading' || this.modelKey?.[p.id] === key)) return;
     (this.modelKey ||= {})[p.id] = key;
@@ -72,7 +81,8 @@ export class SettingsPanel {
    * `slot` remembers that this field was switched to typing.
    */
   modelPicker(p, value, attrs, slot, { inherit = null } = {}) {
-    const list = this.models[p?.id] || [];
+    // before a provider's own list can be fetched (say, no key yet), offer the models we know it has
+    const list = this.models[p?.id]?.length ? this.models[p.id] : (KNOWN_MODELS[p?.type] || []);
     const state = this.modelState[p?.id];
     const ids = [...list];
     if (value && !ids.includes(value)) ids.unshift(value);
@@ -94,7 +104,13 @@ export class SettingsPanel {
   // --- tabs ------------------------------------------------------------------
   tab_agents() {
     const s = this.s;
-    const provOpts = (sel) => s.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
+    // the providers you've set up, then local servers found running here, then the rest to add
+    const have = new Set(s.providers.map((p) => p.baseUrl));
+    const found = (this.local || []).filter((l) => !have.has(l.tpl.baseUrl));
+    const foundKeys = new Set(found.map((l) => l.tpl.key));
+    const provOpts = (sel) => s.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')
+      + (found.length ? `<optgroup label="Found on this computer">${found.map((l) => `<option value="add:${l.tpl.key}">＋ ${esc(l.tpl.name.replace(/ \(local\)$/, ''))} · ${l.models.length} model${l.models.length === 1 ? '' : 's'}</option>`).join('')}</optgroup>` : '')
+      + `<optgroup label="Add a provider">${TEMPLATES.filter((t) => !foundKeys.has(t.key) && !(t.local && have.has(t.baseUrl))).map((t) => `<option value="add:${t.key}">＋ ${esc(t.name)}${t.local ? '' : ' (needs a key)'}</option>`).join('')}</optgroup>`;
     return `
       <p class="lead">Who’s at the cooler. Each coworker can run on a different model and can talk in text or out loud.</p>
       <div class="row"><label>How many</label>
@@ -443,6 +459,19 @@ export class SettingsPanel {
         Object.assign(a, { persona: p.key, name: p.name, role: p.role, bio: p.bio, quips: p.quips, temperament: { ...p.temperament }, pitch: p.pitch, beat: agentFromPersona(p.key).beat });
         this.commit('agents'); this.render(); return;
       }
+      // picked "＋ Add …" in a coworker's provider list: set it up and switch them to it
+      if (k === 'providerId' && t.value.startsWith('add:')) {
+        const tpl = TEMPLATES.find((x) => x.key === t.value.slice(4));
+        const local = (this.local || []).find((l) => l.tpl.key === tpl.key);
+        const p = providerFrom(tpl, local?.models);
+        if (local) { this.models[p.id] = local.models; this.modelState[p.id] = 'ok'; }
+        s.providers.push(p);
+        a.providerId = p.id; a.model = '';
+        this.commit('providers'); this.commit('agents-soft');
+        if (!tpl.local) { this.tab = 'providers'; this.toast?.(`Paste your ${tpl.name} API key here, then pick a model.`); }
+        this.render();
+        return;
+      }
       a[k] = k === 'speed' ? +t.value : t.value;
       this.commit(k === 'name' ? 'agents-names' : 'agents-soft');
       if (k === 'providerId' && isChange) this.render();
@@ -463,7 +492,7 @@ export class SettingsPanel {
     if (t.dataset.audio) { s.audio[t.dataset.audio] = +t.value; this.commit('audio'); return; }
     if (t.dataset.act === 'add-provider' && t.value) {
       const tpl = TEMPLATES.find((x) => x.key === t.value);
-      s.providers.push({ id: `${tpl.key}-${Date.now().toString(36)}`, type: tpl.type, name: tpl.name, baseUrl: tpl.baseUrl, model: tpl.model, apiKey: '', keyHint: tpl.keyHint, keyUrl: tpl.keyUrl, local: tpl.local });
+      s.providers.push(providerFrom(tpl, (this.local || []).find((l) => l.tpl.key === tpl.key)?.models));
       this.commit('providers'); this.render();
     }
   }

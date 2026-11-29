@@ -158,7 +158,9 @@ body.playing #hud { opacity: 1; }
 .feed-rail > header { flex: none; width: 96px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; background: var(--paper-2); border-right: var(--border); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; user-select: none; position: relative; }
 .feed-rail > header b { font-weight: 900; line-height: 1.2; }
 .feed-rail > header .status { font-size: 11px; font-weight: 700; color: var(--ink-soft); text-transform: none; letter-spacing: 0; }
-.feed-rail > header .fold { display: inline-block; position: absolute; left: 10px; bottom: 8px; font-size: 18px; line-height: 1; font-weight: 900; color: var(--ink); transition: transform 0.2s; }
+.feed-rail > header .title { display: flex; align-items: flex-start; gap: 5px; }
+/* the fold toggle sits left of the 📱 title, open or collapsed */
+.feed-rail > header .fold { flex: none; display: inline-block; font-size: 16px; line-height: 1; font-weight: 900; color: var(--ink); transition: transform 0.2s; }
 .feed-rail > header button { position: absolute; right: 6px; bottom: 6px; border: 0; background: none; font-weight: 900; font-size: 14px; color: var(--ink-soft); }
 .feed-rail > header .badge { font-size: 10px; font-weight: 900; text-transform: none; letter-spacing: 0; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #fff; border: 2px solid var(--ink); }
 .feed-rail > header .badge[hidden] { display: none; }
@@ -191,7 +193,8 @@ body.playing #hud { opacity: 1; }
 /* collapsed: one slim strip */
 .feed-rail.collapsed { height: 38px; }
 .feed-rail.collapsed > header { width: 100%; flex-direction: row; align-items: center; border-right: 0; padding: 0 12px; }
-.feed-rail.collapsed > header .fold { position: static; transform: rotate(180deg); }
+.feed-rail.collapsed > header .title { align-items: center; }
+.feed-rail.collapsed > header .fold { transform: rotate(180deg); }
 .feed-rail.collapsed > header button { position: static; margin-left: auto; }
 .feed-rail.collapsed .scroller { display: none; }
 /* the chat and the log sit above the bar, never under it */
