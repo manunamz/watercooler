@@ -1,0 +1,15 @@
+# The hosted demo: a static build (VITE_DEMO=1) plus a scheduled function that puts the paper
+# together and an edge function that serves it. Set VITE_REPO_URL in the site's environment to
+# the GitHub repo so the "run it yourself" note links to it.
+
+[build]
+  command = "VITE_DEMO=1 yarn build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"
+  included_files = ["src/**", "server/**"]

@@ -4,7 +4,7 @@
 
 import { Readable } from 'node:stream';
 
-const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Watercooler/0.1';
+export const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Watercooler/0.1';
 const MAX_HTML = 700_000;
 const MAX_IMG = 8_000_000;
 
@@ -34,7 +34,7 @@ function httpUrl(raw) {
   } catch { return null; }
 }
 
-async function fetchWithTimeout(url, opts = {}, ms = 12_000) {
+export async function fetchWithTimeout(url, opts = {}, ms = 12_000) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
@@ -42,7 +42,7 @@ async function fetchWithTimeout(url, opts = {}, ms = 12_000) {
   } finally { clearTimeout(t); }
 }
 
-async function readCapped(res, cap) {
+export async function readCapped(res, cap) {
   const reader = res.body.getReader();
   const chunks = []; let size = 0;
   while (true) {
@@ -169,6 +169,16 @@ async function handleLlm(req, res) {
   Readable.fromWeb(r.body).on('error', () => res.end()).pipe(res);
 }
 
+const demoCache = {};
+async function handleDemoData(name, res) {
+  const hit = demoCache[name];
+  if (!hit || Date.now() - hit.at > 30 * 60_000) {
+    const { buildEdition, buildSocial } = await import('./pipeline.js');
+    demoCache[name] = { at: Date.now(), body: JSON.stringify(name === 'edition' ? await buildEdition() : await buildSocial()) };
+  }
+  send(res, 200, demoCache[name].body);
+}
+
 export function apiMiddleware() {
   return async (req, res, next) => {
     if (!req.url.startsWith('/api/')) return next?.();
@@ -176,6 +186,8 @@ export function apiMiddleware() {
     try {
       if (url.pathname === '/api/health') return send(res, 200, { ok: true });
       if (url.pathname === '/api/llm' && req.method === 'POST') return await handleLlm(req, res);
+      // the hosted demo's prebuilt paper and feed, made here on demand so the demo build runs locally
+      if (url.pathname === '/api/edition' || url.pathname === '/api/social') return await handleDemoData(url.pathname.slice(5), res);
       const target = httpUrl(url.searchParams.get('url') || '');
       if (!target) return send(res, 400, { error: 'missing or bad url' });
       if (url.pathname === '/api/feed') return await handleFeed(target, res);

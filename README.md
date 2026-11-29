@@ -21,10 +21,19 @@ yarn build && yarn start   # http://127.0.0.1:5333 (PORT / HOST override)
 
 Both run a small local server next to the game (`server/api.js`). Browsers can't read most RSS feeds, article pages or LLM APIs cross-origin, so the server fetches them for the page. It binds to localhost; don't expose it to a network.
 
+## The online demo (Netlify)
+
+`netlify.toml` builds a demo version (`VITE_DEMO=1`): coworkers use scripted lines, and a note points people here to hook up their own models. There's no proxy on the public site:
+
+- `netlify/functions/refresh.mjs` runs every half hour (and after each deploy, through `deploy-succeeded.mjs`). It fetches only the built-in feed list, ranks it with the same code as the game (`server/pipeline.js`), fills in photos from the articles, gathers the social feed with adult and graphic posts filtered out, and stores the results in Netlify Blobs.
+- `netlify/edge-functions/data.js` serves them from the CDN as `/api/edition` and `/api/social`, plus `/api/img`, which serves only images that are in the current edition or feed.
+
+Set `VITE_REPO_URL` in the site's environment to the GitHub repo for the note's link. To try the demo build locally: `VITE_DEMO=1 yarn build && yarn start` (the local server makes the same `/api/edition` and `/api/social`).
+
 ## Playing
 
 - Drag (or arrow keys / WASD) to look around, scroll to zoom.
-- Type and press Enter, or click 🎤 / hold <kbd>V</kbd> to talk. `@Name` talks to someone; "everyone" gets more of them going.
+- Type and press Enter, or click 🎤 / hold <kbd>V</kbd> to talk. `@Name` talks to someone, several `@Name`s talk to each of them, and `@all` gets everyone answering. Clicking a coworker (or their name tag) points your message at them; shift+click adds them to who you're talking to.
 - Click the newspaper on the cooler (or press <kbd>N</kbd>) to read it. ← → turn pages, headlines open the original article in a new tab, and 💬 brings a story up at the cooler.
 - Click the cooler for a refill. Keep an eye on the jug.
 - <kbd>L</kbd> conversation log, <kbd>M</kbd> mute, <kbd>,</kbd> settings.
@@ -33,11 +42,15 @@ Each coworker answers in three parts: how they feel (drives their face and body)
 
 ## Settings
 
-**Coworkers.** One to six, each with a name, a personality (eight presets, all editable), a model, a look, and whether they talk by text or speech.
+**Coworkers.** One to six, each with a name, a personality (eight presets, all editable), a model, whether they talk by text or speech, and a look: body color, eyes, pupils, mouth, hat, what they wear, an accent color and glasses (or 🎲 for a surprise).
 
 **Models.** Anthropic, or anything OpenAI-compatible: OpenAI, OpenRouter, Groq, Gemini, Ollama, LM Studio, llama.cpp's server, or a custom URL. "List models" and "Test" check the connection. Keys are kept in this browser's localStorage and sent only to that provider. Different coworkers can use different models.
 
 **News.** The default, "what most Americans hear today", blends NPR, CBS, NBC, ABC, Fox News and the New York Times. It groups the same story across outlets and ranks by how many outlets are running it, with Google News' US top stories as a tiebreak. Presets cover Hacker News, a tech mix and world news. You can also add any RSS / Atom / JSON Feed URL (your feed reader, daily.dev's RSS, a blog, a subreddit's `.rss`) or import OPML. Photos come from the feeds, or from each article's `og:image`.
+
+**Front page order.** Ranking is pluggable (`src/news/rank.js`): a *clusterer* groups the same story across outlets, then a *ranker* scores each group. Built in: *Coverage* (the default: outlet count, Google News order, freshness), *Hot* (Hacker News' gravity formula; the default for the HN and tech presets) and *Latest*. A new strategy is one `registerRanker({ id, name, blurb, score(cluster, { now }) })` call.
+
+**Social feed.** Posts scroll down the right side (📱, or <kbd>F</kbd>), and coworkers sometimes bring one up, as can you (💬 Bring up). Out of the box it's Bluesky's Discover feed and what's trending on mastodon.social, with no login. Add your own Bluesky timeline (with an app password), one account's posts, your Mastodon home timeline (with a token), a hashtag, or any RSS / Atom feed read as posts (a YouTube channel, a blog). X, Facebook and Instagram have no API for reading a personal feed (X's is paid), so they aren't supported. Sources are in `src/social/sources.js`.
 
 **You & voice.** Whether *you* type or speak, and separately for each coworker whether they use text or speech:
 
@@ -69,10 +82,13 @@ Pakistan's military announced Sunday that it will send troops...
 
 - `src/game/`: the world (`world.js`), the cooler with its bubbles and visitors (`cooler.js`), procedural coworkers with expressive faces (`character.js`, `emotions.js`), and the three skins (`skins/office.js`, `skins/sf.js`)
 - `src/llm/`: providers, personas, demo lines, and the `director` that runs turn-taking, prompts, streaming, reactions and gaze
-- `src/news/`: feed fetching, parsing, cross-outlet ranking, and the markdown export
+- `src/social/`: Bluesky, Mastodon and feed-as-posts sources for the feed rail (`src/ui/feed-rail.js`)
+- `src/news/`: feed fetching and parsing (`feeds.js`), pluggable clustering and ranking (`rank.js`), and the markdown export
 - `src/speech/`: the Kokoro + Whisper worker, mic capture
 - `src/ui/`: HUD, bubbles, newspaper, settings
 - `server/api.js`: feed / page-meta / image / LLM proxy, shared by `vite` and `server.js`
 - `scripts/check.js`: headless smoke test of every skin (`yarn dev`, then `yarn check`; `OLLAMA_MODEL=mistral SAY="…"` to run a real conversation); `scripts/speech-check.js` round-trips Kokoro → Whisper
 
 Sound is all synthesized, and all art is procedural: there are no assets.
+
+The look (toon shading, ink outlines, the bean-shaped coworkers with their headsets and antenna lights, the cream-and-ink UI) follows [Agent Office](https://github.com/AgentSystemLabs/agent-office), used under its MIT license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

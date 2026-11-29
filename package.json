@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",
+    "@netlify/blobs": "^11.1.12",
     "kokoro-js": "1.2.1",
+    "linkedom": "^0.18.15",
     "three": "0.180.0"
   },
   "devDependencies": {
