@@ -127,6 +127,92 @@ registerRanker({
   score: (c, { now }) => -hoursOld(c, now),
 });
 
+// The well-known public formulas. "Votes" are Hacker News points where a story has them, else the
+// number of outlets running it (each outlet's choice to run a story is a vote for it).
+const votes = (c) => { const hn = c.items.find((i) => i.points); return hn ? hn.points : outlets(c) * 25; };
+const comments = (c) => c.items.reduce((n, i) => n + (i.commentCount || 0), 0);
+
+registerRanker({
+  id: 'reddit',
+  name: 'Reddit hot',
+  blurb: 'Reddit’s open-sourced “hot”: log of votes plus a freshness bonus; 10× the votes buys about 12.5 hours.',
+  score: (c, { now }) => Math.log10(Math.max(votes(c), 1)) + (now - hoursOld(c, now) * 3600_000) / 1000 / 45000,
+});
+
+registerRanker({
+  id: 'lobsters',
+  name: 'Lobsters hotness',
+  blurb: 'Lobsters’ formula: votes and half the comments, on a log scale, against a 22-hour window.',
+  score: (c, { now }) => Math.log10(Math.max(votes(c) + comments(c) / 2, 1)) - hoursOld(c, now) / 22,
+});
+
+/** Lower bound of the Wilson score interval for `pos` of `n` (z = 1.96, 95%). */
+export function wilson(pos, n, z = 1.96) {
+  if (!n) return 0;
+  const p = pos / n;
+  return (p + (z * z) / (2 * n) - z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / (1 + (z * z) / n);
+}
+
+registerRanker({
+  id: 'wilson',
+  name: 'Wilson score',
+  blurb: 'How sure we can be that most of your sources ran it (Evan Miller’s “How not to sort by average rating”).',
+  score: (c, { sourceCount }) => wilson(new Set(real(c).map((i) => i.source)).size, Math.max(sourceCount, 1)),
+});
+
+registerRanker({
+  id: 'bayesian',
+  name: 'Bayesian average',
+  blurb: 'IMDb-style: each story’s placement, pulled toward the average until enough outlets back it up.',
+  score(c, { meanPlacement = 0.5 }) {
+    const v = real(c).length, m = 2;
+    const placement = real(c).reduce((n, i) => n + Math.max(0, 1 - (i.rank ?? 30) / 30), 0) / Math.max(v, 1);
+    return (v / (v + m)) * placement + (m / (v + m)) * meanPlacement;
+  },
+});
+
+registerRanker({
+  id: 'trending',
+  name: 'Trending (Mastodon)',
+  blurb: 'Mastodon-style trends: how many different sources are on it, halving every six hours.',
+  score: (c, { now }) => outlets(c) * Math.pow(0.5, hoursOld(c, now) / 6),
+});
+
+registerRanker({
+  id: 'edgerank',
+  name: 'EdgeRank (for you)',
+  blurb: 'Facebook’s early EdgeRank: affinity × weight × time decay, where affinity is the sections you bring up and open.',
+  score(c, { now, affinity = {}, sectionOf }) {
+    const sec = sectionOf?.(c) || '';
+    const total = Object.values(affinity).reduce((a, b) => a + b, 0);
+    const aff = 1 + (total ? (affinity[sec] || 0) / total : 0) * 3;
+    const weight = outlets(c) + (c.items.some((i) => i.image) ? 0.5 : 0);
+    return aff * weight / (1 + hoursOld(c, now) / 12);
+  },
+});
+
+// --- your own ---------------------------------------------------------------------------------------
+
+/** What a hand-written ranker gets besides the cluster and context: the helpers the built-ins use. */
+export const HELPERS = { outlets, hoursOld, votes, comments, wilson, real, log10: Math.log10, log: Math.log, exp: Math.exp, pow: Math.pow, sqrt: Math.sqrt, min: Math.min, max: Math.max };
+
+export const CUSTOM_EXAMPLE = `// Score one story; higher goes first. You get:
+//   c.items: every outlet's version of the story (title, source, published, rank, points, image…)
+//   ctx.now, ctx.sourceCount, ctx.affinity (sections you bring up), ctx.sectionOf(c)
+//   h: outlets(c), hoursOld(c, now), votes(c), comments(c), wilson(pos, n), real(c), log10, exp…
+const fresh = Math.exp(-h.hoursOld(c, ctx.now) / 8);
+return h.outlets(c) * 2 + fresh * 5;`;
+
+/** Compiles a ranker you wrote (a function body of c, ctx and h); throws if it doesn't compile. */
+export function customRanker(code) {
+  // it's your code, in your browser, like a userscript
+  const fn = new Function('c', 'ctx', 'h', code);
+  return {
+    id: 'custom', name: 'Your own', blurb: 'The ranker you write below.',
+    score(c, ctx) { const v = fn(c, ctx, HELPERS); if (typeof v !== 'number' || Number.isNaN(v)) throw new Error('your ranker must return a number'); return v; },
+  };
+}
+
 // --- the pipeline ----------------------------------------------------------------------------------
 
 /** Turns a cluster into an article: the lead version, the others as "also covered by". */
@@ -151,12 +237,27 @@ export function toArticle(c, score) {
   };
 }
 
-export async function rankItems(items, { count = 24, ranker = 'consensus', clusterer = 'keywords', now = Date.now() } = {}) {
+/**
+ * Clusters and scores the items. `custom` is the code of a ranker you wrote (used when `ranker` is
+ * 'custom'); if it fails, the paper falls back to Coverage and `onError` hears why.
+ */
+export async function rankItems(items, { count = 24, ranker = 'consensus', clusterer = 'keywords', now = Date.now(), affinity = {}, sectionOf, custom, onError } = {}) {
   const C = CLUSTERERS.get(clusterer) || CLUSTERERS.get('keywords');
-  const R = RANKERS.get(ranker) || RANKERS.get('consensus');
+  let R = RANKERS.get(ranker) || RANKERS.get('consensus');
+  if (ranker === 'custom') {
+    try { R = customRanker(custom || CUSTOM_EXAMPLE); } catch (e) { onError?.(e); R = RANKERS.get('consensus'); }
+  }
   const clusters = await C.cluster(items);
+  const ctx = {
+    now, affinity, sectionOf,
+    sourceCount: new Set(items.filter((i) => !i.signal).map((i) => i.source)).size,
+  };
+  ctx.meanPlacement = clusters.reduce((n, c) => n + real(c).reduce((m, i) => m + Math.max(0, 1 - (i.rank ?? 30) / 30), 0) / Math.max(real(c).length, 1), 0) / Math.max(clusters.length, 1);
+  const score = (c) => {
+    try { return R.score(c, ctx); } catch (e) { onError?.(e); R = RANKERS.get('consensus'); return R.score(c, ctx); }
+  };
   return clusters
-    .map((c) => toArticle(c, R.score(c, { now })))
+    .map((c) => toArticle(c, score(c)))
     .sort((a, b) => b.score - a.score)
     .slice(0, count);
 }

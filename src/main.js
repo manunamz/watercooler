@@ -3,6 +3,7 @@ import { Audio } from './audio.js';
 import { World, SKINS } from './game/world.js';
 import { Director } from './llm/director.js';
 import { loadEdition } from './news/feeds.js';
+import { CLUSTERERS, RANKERS, registerClusterer, registerRanker } from './news/rank.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { Speech } from './speech/speech.js';
 import { record } from './speech/mic.js';
@@ -51,14 +52,14 @@ bubbles.onTag = (c, stack) => director.addressAgent(c, stack);
 // news mentions in what's said link to the story in the paper
 bubbles.articles = () => edition?.articles || [];
 hud.articles = () => edition?.articles || [];
-const openStory = (id) => { if (!edition) return; director.pause(true); if (!paper.openStory(id)) paper.open(); };
+const openStory = (id) => { if (!edition) return; noteInterest(edition.articles.find((a) => a.id === id)); director.pause(true); if (!paper.openStory(id)) paper.open(); };
 bubbles.onStory = openStory;
 hud.onStory = openStory;
 hud.setMode(settings.playerMode);
 
 const paper = new Newspaper({
   root: $('#paper'), audio, skin: settings.skin,
-  onBringUp: (a) => director.bringUp(a),
+  onBringUp: (a) => { noteInterest(a); director.bringUp(a); },
   onClose: () => director.pause(false),
   onRefresh: () => refreshNews(true),
 });
@@ -96,6 +97,14 @@ async function refreshNews(force = false) {
   } finally { newsBusy = false; }
 }
 setInterval(() => refreshNews(false), 5 * 60_000);
+
+/** Which sections you bring up and open: what the EdgeRank ranker means by affinity. */
+function noteInterest(article) {
+  if (!article?.section) return;
+  const aff = (settings.news.affinity ||= {});
+  aff[article.section] = Math.min(50, (aff[article.section] || 0) + 1);
+  saveSettings(settings);
+}
 
 // --- the social feed rail ---------------------------------------------------------
 const rail = new FeedRail($('#hud'), {
@@ -301,3 +310,5 @@ refreshNews(false);
 
 // handy from the devtools console (and used by scripts/check.js)
 window.__watercooler = { world, director, speech, audio, settings };
+// the public hook for your own news strategies (see the README): register, then pick it in Settings → News
+window.watercooler = { news: { registerRanker, registerClusterer, rankers: RANKERS, clusterers: CLUSTERERS, refresh: () => refreshNews(true) } };

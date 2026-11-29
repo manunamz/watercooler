@@ -205,6 +205,7 @@ body.feed-open:has(.feed-rail.collapsed) #hud .log { bottom: 170px; }
 @media (max-width: 640px) { :root { --bar-h: 120px; } .feed-rail > header { width: 64px; } .post { width: 240px; } }
 
 .add-social input, .add-social select { min-width: 0; }
+.panel label.code textarea { font: 600 12.5px/1.45 ui-monospace, 'SF Mono', Menlo, monospace; tab-size: 2; min-height: 170px; }
 
 /* --- title ------------------------------------------------------------------------- */
 #title { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(43, 45, 66, 0.28); transition: opacity 0.8s; z-index: 20; overflow-y: auto; }

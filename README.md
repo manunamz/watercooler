@@ -48,7 +48,18 @@ Each coworker answers in three parts: how they feel (drives their face and body)
 
 **News.** The default, "what most Americans hear today", blends NPR, CBS, NBC, ABC, Fox News and the New York Times. It groups the same story across outlets and ranks by how many outlets are running it, with Google News' US top stories as a tiebreak. Presets cover Hacker News, a tech mix and world news. You can also add any RSS / Atom / JSON Feed URL (your feed reader, daily.dev's RSS, a blog, a subreddit's `.rss`) or import OPML. Photos come from the feeds, or from each article's `og:image`.
 
-**Front page order.** Ranking is pluggable (`src/news/rank.js`): a *clusterer* groups the same story across outlets, then a *ranker* scores each group. Built in: *Coverage* (the default: outlet count, Google News order, freshness), *Hot* (Hacker News' gravity formula; the default for the HN and tech presets) and *Latest*. A new strategy is one `registerRanker({ id, name, blurb, score(cluster, { now }) })` call.
+**Front page order.** Ranking is pluggable (`src/news/rank.js`): a *clusterer* groups the same story across outlets, then a *ranker* scores each group. Built in: *Coverage* (the default: outlet count, Google News order, freshness), *Hot* (Hacker News' gravity), *Latest*, *Reddit hot*, *Lobsters hotness*, *Wilson score* (how sure we are most of your sources ran it), *Bayesian average*, *Trending* (Mastodon-style: distinct sources, halving every six hours) and *EdgeRank (for you)* (affinity × weight × decay, where affinity is the sections you bring up and open).
+
+**Write your own ranker.** Pick *Your own…* in Settings → News and write the body of `score(c, ctx, h)`: `c.items` is every outlet's version of a story, `ctx` has `now`, `sourceCount`, `affinity` and `sectionOf(c)`, and `h` has the helpers the built-ins use (`outlets`, `hoursOld`, `votes`, `comments`, `wilson`…). If it throws or returns something that isn't a number, the paper falls back to Coverage and says why. Or register one from a script or the console:
+
+```js
+window.watercooler.news.registerRanker({
+  id: 'longreads', name: 'Long reads', blurb: 'Stories with the most to say.',
+  score: (c) => Math.max(...c.items.map((i) => (i.summary || '').length)),
+});
+```
+
+then pick it in Settings (`registerClusterer({ id, name, cluster(items) })` works the same way for grouping).
 
 **Social feed.** Posts scroll down the right side (📱, or <kbd>F</kbd>), and coworkers sometimes bring one up, as can you (💬 Bring up). Out of the box it's Bluesky's Discover feed and what's trending on mastodon.social, with no login. Add your own Bluesky timeline (with an app password), one account's posts, your Mastodon home timeline (with a token), a hashtag, or any RSS / Atom feed read as posts (a YouTube channel, a blog). X, Facebook and Instagram have no API for reading a personal feed (X's is paid), so they aren't supported. Sources are in `src/social/sources.js`.
 
@@ -77,6 +88,14 @@ Stories are grouped by section, with links, summaries, images as wikiembeds and 
 
 Pakistan's military announced Sunday that it will send troops...
 ```
+
+## Tests
+
+- `yarn test`: unit tests, no network or keys. They check the exact request every provider and model family is sent (current Claude models get no sampling parameters, low effort and room to think; OpenAI's reasoning models get `max_completion_tokens`; local servers no auth header), how replies, refusals and errors are read, and every news ranker.
+- `yarn test:live`: sends "Reply with exactly: ok" through each provider you have a key for (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`) and each local server that's running. Costs a few tokens.
+- `yarn check` (with `yarn dev` running): headless screenshots of every skin.
+
+Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 requests ask for server-side refusal fallback (`fallbacks: "default"`): if a safety classifier declines a line, the API reruns it on a suitable model in the same call. A refusal that still comes back is shown as a demo line, with a note.
 
 ## Layout
 

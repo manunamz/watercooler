@@ -1,7 +1,7 @@
 import { KNOWN_MODELS, TEMPLATES, detectLocal, listModels, providerFrom, testProvider } from '../llm/providers.js';
 import { PERSONAS, personaByKey } from '../llm/personas.js';
 import { LIBRARY, PRESETS, SECTION_NAMES, presetSources } from '../news/feeds.js';
-import { CLUSTERERS, RANKERS } from '../news/rank.js';
+import { CLUSTERERS, CUSTOM_EXAMPLE, RANKERS, customRanker } from '../news/rank.js';
 import { BSKY_DISCOVER, NETWORKS } from '../social/sources.js';
 import { DEMO, demoNote } from '../demo.js';
 import { LOOK_OPTIONS, randomLook } from '../game/character.js';
@@ -259,10 +259,15 @@ export class SettingsPanel {
       <section class="card">
         <h4>Front page order</h4>
         <div class="grid2">
-          <label>Rank by<select data-news-pick="ranker">${[...RANKERS.values()].map((r) => `<option value="${r.id}" ${r.id === (n.ranker || 'consensus') ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
-            <span class="muted small">${esc((RANKERS.get(n.ranker) || RANKERS.get('consensus')).blurb)}</span></label>
+          <label>Rank by<select data-news-pick="ranker">${[...RANKERS.values()].map((r) => `<option value="${r.id}" ${r.id === (n.ranker || 'consensus') ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}<option value="custom" ${n.ranker === 'custom' ? 'selected' : ''}>Your own…</option></select>
+            <span class="muted small">${esc(n.ranker === 'custom' ? 'A ranker you write: a few lines of JavaScript that score each story.' : (RANKERS.get(n.ranker) || RANKERS.get('consensus')).blurb)}</span></label>
           <label>Group the same story by<select data-news-pick="clusterer">${[...CLUSTERERS.values()].map((c) => `<option value="${c.id}" ${c.id === (n.clusterer || 'keywords') ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         </div>
+        ${n.ranker === 'custom' ? `
+        <label class="code">Your ranker <span class="muted small">(the body of <code>score(c, ctx, h)</code>; runs only in this browser)</span>
+          <textarea data-news-code rows="9" spellcheck="false">${esc(n.customRanker || CUSTOM_EXAMPLE)}</textarea></label>
+        <div class="row"><button class="ghost" data-act="apply-ranker">Re-rank the paper</button><button class="ghost" data-act="reset-ranker">Start over from the example</button><span class="status" data-ranker-status></span></div>
+        <p class="muted small">Or register one from a script: <code>window.watercooler.news.registerRanker({ id, name, blurb, score(c, ctx) })</code>, then pick it above. See the README.</p>` : ''}
       </section>
       ${this.socialCard()}
       <div class="row">
@@ -367,6 +372,14 @@ export class SettingsPanel {
         break;
       }
       case 'add-social': this.addSocial(); break;
+      case 'apply-ranker': {
+        const code = this.body.querySelector('[data-news-code]').value;
+        const el = this.body.querySelector('[data-ranker-status]');
+        try { customRanker(code); s.news.customRanker = code; this.commit('news'); el.textContent = 'Re-ranking…'; el.className = 'status ok'; }
+        catch (err) { el.textContent = `Doesn’t compile: ${err.message}`; el.className = 'status err'; }
+        break;
+      }
+      case 'reset-ranker': s.news.customRanker = CUSTOM_EXAMPLE; this.commit('news'); this.render(); break;
       case 'rm-social': this.s.social.sources.splice(+t.dataset.v, 1); this.commit('social'); this.render(); break;
       case 'model-list': this.typing.delete(t.dataset.slot); this.render(); break;
       case 'fetch-models': {

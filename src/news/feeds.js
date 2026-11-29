@@ -4,7 +4,7 @@
 // running the story plus Google News' US top-stories order as a tiebreak.
 
 import { api, hasApi } from '../net.js';
-import { rankItems } from './rank.js';
+import { rankItems, toArticle } from './rank.js';
 import { DEMO, demoData } from '../demo.js';
 
 export const LIBRARY = [
@@ -160,8 +160,9 @@ export function sectionFor(a) {
 }
 
 /** Clusters and ranks feed items into the edition's articles (see rank.js for the strategies). */
-export async function rank(items, { count = 24, ranker, clusterer } = {}) {
-  const out = await rankItems(items, { count, ranker, clusterer });
+export async function rank(items, { count = 24, ranker, clusterer, affinity, custom, onError } = {}) {
+  const sectionOf = (c) => sectionFor(toArticle(c, 0));
+  const out = await rankItems(items, { count, ranker, clusterer, affinity, custom, onError, sectionOf });
   out.forEach((a) => { a.section = sectionFor(a); });
   return out;
 }
@@ -197,7 +198,7 @@ const CACHE = 'watercooler.edition.v1';
 export async function loadEdition(news, { force = false, onStatus } = {}) {
   if (DEMO) { onStatus?.('Picking up the paper…'); return finalize(await demoData('edition')); }
   const sources = (news.sources || []).filter((s) => s.enabled);
-  const sig = sources.map((s) => s.url).sort().join('|') + `#${news.count}#${news.ranker || 'consensus'}#${news.clusterer || 'keywords'}`;
+  const sig = sources.map((s) => s.url).sort().join('|') + `#${news.count}#${news.ranker || 'consensus'}#${news.clusterer || 'keywords'}#${news.ranker === 'custom' ? news.customRanker || '' : ''}`;
   if (!force) {
     try {
       const cached = JSON.parse(localStorage.getItem(CACHE) || 'null');
@@ -211,7 +212,7 @@ export async function loadEdition(news, { force = false, onStatus } = {}) {
   }));
   const items = results.flat();
   if (!items.length) throw new Error(errors.length ? `Couldn't load any feeds (${errors.slice(0, 3).join('; ')})` : 'No stories found');
-  const articles = await rank(items, { count: news.count || 24, ranker: news.ranker, clusterer: news.clusterer });
+  const articles = await rank(items, { count: news.count || 24, ranker: news.ranker, clusterer: news.clusterer, affinity: news.affinity, custom: news.customRanker, onError: (e) => errors.push(`Your ranker: ${e.message} (used Coverage instead)`) });
   onStatus?.('Finding photos…');
   let done = 0;
   await enrich(articles.slice(0, Math.min(articles.length, 30)), () => onStatus?.(`Finding photos… ${++done}`));
