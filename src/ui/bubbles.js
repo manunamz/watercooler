@@ -1,0 +1,95 @@
+// Speech + thought bubbles and name tags, anchored over each coworker's head.
+
+import * as THREE from 'three';
+import { EMOTION_EMOJI } from '../game/emotions.js';
+
+export class Bubbles {
+  constructor(world, root, settings) {
+    this.world = world; this.root = root; this.settings = settings;
+    this.items = new Map();
+    world.frameHooks.push(() => this.update());
+  }
+
+  setAgents(chars) {
+    for (const it of this.items.values()) it.el.remove();
+    this.items.clear();
+    for (const c of chars) {
+      const el = document.createElement('div');
+      el.className = 'agent-ui';
+      el.innerHTML = `
+        <div class="thought" aria-live="polite"><span class="dots"><i></i><i></i><i></i></span><span class="text"></span></div>
+        <div class="speech" aria-live="polite"><span class="text"></span><span class="wave"><i></i><i></i><i></i><i></i><i></i></span></div>
+        <div class="tag"><span class="emo"></span><span class="name"></span></div>`;
+      el.querySelector('.name').textContent = c.spec.name;
+      el.style.setProperty('--accent', `#${new THREE.Color(c.look.shirt).getHexString()}`);
+      el.querySelector('.tag').addEventListener('click', () => this.onTag?.(c));
+      this.root.appendChild(el);
+      this.items.set(c, { el, thought: el.querySelector('.thought'), speech: el.querySelector('.speech'), emo: el.querySelector('.emo'), fadeAt: 0, thoughtFade: 0, pos: { x: -999, y: -999 } });
+    }
+  }
+
+  thinking(c, on) {
+    const it = this.items.get(c); if (!it) return;
+    it.thought.classList.toggle('on', on);
+    it.thought.classList.toggle('pending', on);
+    if (on) { it.thought.querySelector('.text').textContent = ''; it.thoughtFade = 0; }
+    else it.thoughtFade = performance.now() + 3500;
+    it.el.classList.toggle('active', on);
+  }
+
+  thought(c, text, show) {
+    const it = this.items.get(c); if (!it) return;
+    const has = !!(show && text);
+    it.thought.classList.toggle('pending', !has);
+    it.thought.querySelector('.text').textContent = has ? text : '';
+    it.thought.classList.add('on');
+  }
+
+  speech(c, text, { fade = false, captions = true } = {}) {
+    const it = this.items.get(c); if (!it) return;
+    it.speech.querySelector('.text').textContent = captions ? (text || '') : '';
+    it.speech.classList.toggle('voice-only', !captions);
+    it.speech.classList.toggle('on', !!text);
+    it.speech.classList.toggle('fading', false);
+    it.el.classList.toggle('active', !!text && !fade);
+    it.fadeAt = fade ? performance.now() + 4200 : 0;
+    // only one live speech bubble at a time
+    if (text && !fade) for (const [other, o] of this.items) if (other !== c && o.speech.classList.contains('on')) { o.fadeAt = Math.min(o.fadeAt || Infinity, performance.now() + 300); }
+  }
+
+  emotion(c, emo) {
+    const it = this.items.get(c); if (!it) return;
+    it.emo.textContent = this.settings().showEmotions ? `${EMOTION_EMOJI[emo] || ''} ${emo}` : '';
+    it.emo.classList.toggle('on', !!it.emo.textContent);
+  }
+
+  hover(c) { for (const [k, it] of this.items) it.el.classList.toggle('hover', k === c); }
+
+  update() {
+    const now = performance.now();
+    const W = window.innerWidth, H = window.innerHeight;
+    const v = new THREE.Vector3();
+    const placed = [];
+    const playing = this.world.mode === 'play';
+    this.root.classList.toggle('hidden', !playing);
+    for (const [c, it] of this.items) {
+      if (it.fadeAt && now > it.fadeAt) { it.speech.classList.add('fading'); if (now > it.fadeAt + 600) { it.speech.classList.remove('on', 'fading'); it.fadeAt = 0; } }
+      if (it.thoughtFade && now > it.thoughtFade) { it.thought.classList.remove('on'); it.thoughtFade = 0; }
+      if (!this.settings().showEmotions) it.emo.classList.remove('on');
+      c.headWorld(v); v.y += 0.2;
+      const p = this.world.project(v);
+      if (p.behind) { it.el.style.opacity = '0'; continue; }
+      it.el.style.opacity = '';
+      const w = it.el.offsetWidth || 200;
+      let x = Math.max(12 + w / 2, Math.min(W - 12 - w / 2, p.x));
+      let y = Math.max(it.el.offsetHeight + 12, Math.min(H - 150, p.y));
+      // nudge up past bubbles already placed this frame
+      for (const q of placed) if (Math.abs(q.x - x) < (q.w + w) / 2 - 10 && Math.abs(q.y - y) < 40) y = q.y - 42;
+      placed.push({ x, y, w });
+      it.pos.x += (x - it.pos.x) * (Math.abs(x - it.pos.x) > 300 ? 1 : 0.35);
+      it.pos.y += (y - it.pos.y) * (Math.abs(y - it.pos.y) > 300 ? 1 : 0.35);
+      it.el.style.transform = `translate(${it.pos.x.toFixed(1)}px, ${it.pos.y.toFixed(1)}px) translate(-50%, -100%)`;
+      it.el.style.zIndex = it.el.classList.contains('active') ? 5 : 1;
+    }
+  }
+}

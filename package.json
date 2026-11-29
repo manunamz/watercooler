@@ -1,0 +1,21 @@
+{
+  "name": "watercooler",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5333 --strictPort",
+    "build": "vite build",
+    "start": "node server.js",
+    "check": "node scripts/check.js"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "3.8.1",
+    "kokoro-js": "1.2.1",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1",
+    "vite": "7"
+  }
+}

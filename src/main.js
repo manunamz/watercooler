@@ -1,0 +1,253 @@
+import './style.css';
+import { Audio } from './audio.js';
+import { World, SKINS } from './game/world.js';
+import { Director } from './llm/director.js';
+import { loadEdition } from './news/feeds.js';
+import { loadSettings, saveSettings } from './settings.js';
+import { Speech } from './speech/speech.js';
+import { record } from './speech/mic.js';
+import { Bubbles } from './ui/bubbles.js';
+import { Hud } from './ui/hud.js';
+import { Newspaper } from './ui/newspaper.js';
+import { SettingsPanel } from './ui/settings-panel.js';
+
+const $ = (s) => document.querySelector(s);
+const settings = loadSettings();
+const S = () => settings;
+const save = () => saveSettings(settings);
+
+function webglOk() {
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+}
+if (!webglOk()) {
+  $('#title').innerHTML = '<div class="title-card"><h1>Watercooler</h1><p>This browser can’t run WebGL, which the office needs. Try a recent Chrome, Firefox, Safari or Edge.</p></div>';
+  throw new Error('no webgl');
+}
+
+const audio = new Audio();
+audio.configure(settings.audio);
+const speech = new Speech(audio);
+const world = new World($('#scene'), { audio });
+world.setQuality(settings.quality);
+world.setSkin(settings.skin, { sfPhase: settings.sfPhase });
+world.setAgents(settings.agents);
+
+let edition = null;
+const hud = new Hud({
+  root: $('#hud'), settings: S,
+  onSend: (text) => director.playerSays(text),
+  onTyping: () => director.playerTyping(),
+  onMic: () => toggleListen(),
+  onPaper: () => openPaper(),
+  onSettings: (tab) => openSettings(tab),
+  onMute: (m) => audio.setMuted(m),
+});
+const bubbles = new Bubbles(world, $('#bubbles'), S);
+const director = new Director({ world, audio, speech, bubbles, ui: { addLine: (e) => hud.addLine(e), toast: (m, k) => hud.toast(m, k), prefill: (t) => hud.prefill(t) }, settings: S });
+director.setAgents(world.characters);
+bubbles.onTag = (c) => director.addressAgent(c);
+hud.setMode(settings.playerMode);
+
+const paper = new Newspaper({
+  root: $('#paper'), audio, skin: settings.skin,
+  onBringUp: (a) => director.bringUp(a),
+  onClose: () => director.pause(false),
+  onRefresh: () => refreshNews(true),
+});
+paper.setSkin(settings.skin);
+
+const panel = new SettingsPanel({ root: $('#settings'), settings: S, save, speech, audio, toast: (m, k) => hud.toast(m, k), onChange: (kind, arg) => changed(kind, arg) });
+
+function usingDemo() { return settings.agents.every((a) => (settings.providers.find((p) => p.id === a.providerId) || { type: 'mock' }).type === 'mock'); }
+
+// --- news --------------------------------------------------------------------
+let newsBusy = false;
+async function refreshNews(force = false) {
+  if (newsBusy) return;
+  newsBusy = true;
+  hud.setNewsStatus('Fetching the news…');
+  setTitleStatus('Fetching today’s news…');
+  try {
+    edition = await loadEdition(settings.news, { force, onStatus: (t) => { hud.setNewsStatus(t); setTitleStatus(t); } });
+    world.setArticles(edition.articles);
+    director.setEdition(edition);
+    paper.setEdition(edition);
+    hud.setSuggestions(edition.articles);
+    const mins = Math.round((Date.now() - edition.fetchedAt) / 60000);
+    hud.setNewsStatus(`${edition.articles.length} stories · ${mins < 1 ? 'just updated' : `updated ${mins}m ago`}`);
+    setTitleStatus(`${edition.articles.length} stories on the paper today.`, true);
+    if (edition.errors?.length && force) hud.toast(`Some feeds didn’t load: ${edition.errors.slice(0, 3).join('; ')}`, 'error');
+  } catch (e) {
+    hud.setNewsStatus('No news yet');
+    setTitleStatus(`Couldn’t fetch the news: ${e.message}. You can still chat, or change sources in Settings → News.`, true);
+    hud.toast(`Couldn’t fetch the news: ${e.message}`, 'error');
+    if (!edition) {
+      edition = { fetchedAt: Date.now(), sources: [], articles: [{ id: 'none', title: 'The news feed is down, so everyone’s talking about the weather', url: 'https://weather.gov', summary: 'Nobody could load the paper this morning.', source: 'The Office', section: 'U.S.', coverage: [] }] };
+      director.setEdition(edition); paper.setEdition(edition); world.setArticles(edition.articles);
+    }
+  } finally { newsBusy = false; }
+}
+setInterval(() => refreshNews(false), 5 * 60_000);
+
+// --- paper / settings ----------------------------------------------------------
+function openPaper() {
+  if (!edition) { hud.toast('The paper hasn’t arrived yet.'); return; }
+  director.pause(true);
+  paper.open();
+}
+function openSettings(tab) { director.pause(true); panel.open(tab); }
+
+let newsTimer = null;
+function changed(kind, arg) {
+  switch (kind) {
+    case 'close': director.pause(false); hud.setDemoHint(usingDemo()); break;
+    case 'agents':
+      world.setAgents(settings.agents);
+      director.rebind(world.characters);
+      hud.setDemoHint(usingDemo());
+      break;
+    case 'agents-names': bubbles.setAgents(world.characters); break;
+    case 'agents-soft': hud.setDemoHint(usingDemo()); break;
+    case 'skin': case 'sfPhase':
+      world.setSkin(settings.skin, { sfPhase: settings.sfPhase });
+      paper.setSkin(settings.skin);
+      director.rebind(world.characters);
+      document.body.dataset.skin = settings.skin;
+      break;
+    case 'quality':
+      world.setQuality(settings.quality);
+      world.setSkin(settings.skin, { sfPhase: settings.sfPhase });
+      director.rebind(world.characters);
+      break;
+    case 'audio': audio.configure(settings.audio); break;
+    case 'playerMode': hud.setMode(settings.playerMode); if (settings.playerMode === 'speech' && settings.sttEngine === 'whisper' && !speech.sttReady) speech.loadStt().catch(() => {}); break;
+    case 'ttsEngine': if (settings.ttsEngine === 'kokoro' && !speech.ttsReady) speech.loadTts().catch(() => {}); break;
+    case 'news': clearTimeout(newsTimer); newsTimer = setTimeout(() => refreshNews(true), 800); break;
+    case 'refresh-news': refreshNews(true); break;
+    case 'preview': preview(arg); break;
+    case 'reset': save(); location.reload(); break;
+  }
+}
+
+async function preview(agent) {
+  audio.unlock();
+  const line = `Hey, it’s ${agent.name}. Did you see the news this morning?`;
+  if (settings.ttsEngine === 'kokoro' && speech.ttsReady) {
+    try {
+      const buf = await speech.synth(line, { voice: agent.voice, speed: agent.speed });
+      const src = audio.ctx.createBufferSource(); src.buffer = buf; src.connect(audio.voiceBus); src.start();
+      return;
+    } catch (e) { hud.toast(`Voice failed: ${e.message}`, 'error'); }
+  } else if (settings.ttsEngine === 'kokoro' && speech.status.tts !== 'loading') {
+    hud.toast('Using a system voice. Download Kokoro in Settings → You & voice for natural voices.');
+  }
+  audio.speak(line, { pitch: agent.pitch, voiceIndex: settings.agents.indexOf(agent) * 3 + 1, rate: agent.speed || 1 });
+}
+
+// --- the player's voice ----------------------------------------------------------
+let listening = null;
+async function toggleListen() {
+  audio.unlock();
+  if (listening) { listening.stop(); return; }
+  const useBrowser = settings.sttEngine === 'browser' || (!speech.sttReady && speech.browserStt && speech.status.stt !== 'loading');
+  if (!useBrowser && !speech.sttReady) {
+    if (speech.status.stt === 'loading') { hud.toast(`Whisper is still downloading (${Math.round(speech.status.sttProgress * 100)}%).`); return; }
+    hud.toast('Downloading Whisper (~80 MB) so you can talk. This only happens once.');
+    speech.loadStt().catch((e) => hud.toast(`Couldn’t load Whisper: ${e.message}`, 'error'));
+    return;
+  }
+  director.playerTyping();
+  if (useBrowser) {
+    const rec = speech.browserListen({ onInterim: (t) => { hud.setInterim(t); director.playerTyping(); } });
+    listening = { stop: () => rec.stop() };
+    hud.setListening('listening', 0.5);
+    try {
+      const text = await rec.done;
+      if (text) { hud.setInterim(''); director.playerSays(text); }
+    } catch (e) { hud.toast(`Speech recognition: ${e.message}`, 'error'); }
+    finally { listening = null; hud.setListening('idle'); }
+    return;
+  }
+  const ctl = new AbortController();
+  listening = { stop: () => ctl.abort() };
+  hud.setListening('listening');
+  try {
+    const { audio: pcm, heard } = await record(audio.ctx, { signal: ctl.signal, onLevel: (l) => { hud.setListening('listening', l); director.playerTyping(); } });
+    listening = null;
+    if (!heard || pcm.length < 16000 * 0.3) { hud.setListening('idle'); return; }
+    hud.setListening('transcribing');
+    const text = await speech.transcribe(pcm);
+    hud.setListening('idle');
+    if (text) director.playerSays(text);
+    else hud.toast('Didn’t catch that.');
+  } catch (e) {
+    listening = null; hud.setListening('idle');
+    hud.toast(e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser to talk.' : `Mic: ${e.message}`, 'error');
+  }
+}
+
+// --- world events ------------------------------------------------------------------
+world.on('newspaper', () => openPaper());
+world.on('agent', (c) => { director.addressAgent(c); c.react('happy', 0.4, 2); });
+world.on('hover', (p) => bubbles.hover(p?.kind === 'agent' ? p.character : null));
+world.on('surprise', (kind, label) => director.onSurprise(kind, label));
+
+window.addEventListener('keydown', (e) => {
+  const typing = e.target.closest?.('input, textarea, select, [contenteditable]');
+  if (world.mode !== 'play' || panel.isOpen) return;
+  if (e.key === 'Escape' && typing) { e.target.blur(); return; }
+  if (typing || paper.isOpen) return;
+  if (e.key === 'Enter') { e.preventDefault(); hud.focusInput(); }
+  else if (e.key === 'n' || e.key === 'N') openPaper();
+  else if (e.key === 'l' || e.key === 'L') hud.toggleLog();
+  else if (e.key === 'm' || e.key === 'M') $('[data-mute]').click();
+  else if (e.key === ',') openSettings();
+  else if ((e.key === 'v' || e.key === 'V') && !e.repeat) toggleListen();
+});
+window.addEventListener('keyup', (e) => {
+  if ((e.key === 'v' || e.key === 'V') && listening && !e.target.closest?.('input, textarea')) listening.stop();
+});
+
+// --- title screen ------------------------------------------------------------------
+function setTitleStatus(t, done) { const el = $('#title .status'); if (el) { el.textContent = t; el.classList.toggle('done', !!done); } }
+
+function renderTitle() {
+  $('#title').innerHTML = `
+    <div class="title-card">
+      <div class="logo"><span class="drop"></span><h1>Watercooler</h1></div>
+      <p class="tag">Stand around the cooler and talk about today’s news with ${settings.agents.length === 1 ? 'a coworker' : `${settings.agents.length} coworkers`}.</p>
+      <div class="skins">${Object.entries(SKINS).map(([k, v]) => `<button class="skin ${settings.skin === k ? 'on' : ''}" data-skin="${k}"><span class="sw sw-${k}"></span><b>${v.name}</b></button>`).join('')}</div>
+      <button class="primary big" data-start>Clock in</button>
+      <div class="row"><button class="link" data-title-settings>Coworkers, models & news…</button></div>
+      <p class="status">Getting the paper…</p>
+      <p class="fine">Runs in your browser. Models are yours to choose: hosted, local, or none.</p>
+    </div>`;
+}
+renderTitle();
+document.body.dataset.skin = settings.skin;
+$('#title').addEventListener('click', (e) => {
+  const t = e.target.closest('button');
+  if (!t) return;
+  if (t.dataset.skin) { settings.skin = t.dataset.skin; save(); changed('skin'); for (const b of $('#title').querySelectorAll('[data-skin]')) b.classList.toggle('on', b.dataset.skin === settings.skin); }
+  if (t.hasAttribute('data-title-settings')) panel.open('agents');
+  if (t.hasAttribute('data-start')) start();
+});
+
+function start() {
+  audio.unlock();
+  audio.setAmbience(world.skin.ambience);
+  $('#title').classList.add('gone');
+  setTimeout(() => $('#title').remove(), 900);
+  world.startGame();
+  document.body.classList.add('playing');
+  hud.setDemoHint(usingDemo());
+  speech.resume();
+  if (settings.agents.some((a) => a.mode === 'speech') && settings.ttsEngine === 'kokoro') speech.loadTts().catch(() => {});
+  const go = () => director.start();
+  if (edition) go(); else { const iv = setInterval(() => { if (edition) { clearInterval(iv); go(); } }, 300); }
+}
+
+refreshNews(false);
+
+// handy from the devtools console (and used by scripts/check.js)
+window.__watercooler = { world, director, speech, audio, settings };
