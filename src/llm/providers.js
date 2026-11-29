@@ -67,31 +67,93 @@ async function errorOf(res) {
 
 const trimSlash = (s) => String(s || '').replace(/\/+$/, '');
 
-export async function* streamChat(provider, model, { system, prompt, maxTokens = 320, temperature = 0.9, signal }) {
+// --- what each model accepts ----------------------------------------------------------------------
+// Current Claude models (Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Fable 5.1 and the 4.6+ line) think by
+// default, reject temperature / top_p / top_k with a 400, and take output_config.effort to keep
+// chat replies quick. Thinking tokens count toward max_tokens, so they need room for it.
+const CLAUDE_EFFORT = /^claude-(fable|mythos|opus|sonnet|haiku)-(5|4-[6-9])/;
+/** Models that can hand a declined request to a fallback model server-side (`fallbacks: "default"`). */
+const CLAUDE_FALLBACK = /^claude-(fable-5-1|opus-5-5|opus-5$|sonnet-5-5)/;
+/** OpenAI's reasoning models: no temperature, and max_completion_tokens instead of max_tokens. */
+const OPENAI_REASONING = /^(o\d|gpt-5)/;
+
+/** The Messages API request for an Anthropic model. */
+export function anthropicRequest(provider, model, { system, prompt, maxTokens = 320, temperature }) {
+  const modern = CLAUDE_EFFORT.test(model) || !/^claude-/.test(model);
+  const headers = { 'x-api-key': provider.apiKey || '', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+  const body = { model, system, stream: true, messages: [{ role: 'user', content: prompt }] };
+  if (modern) {
+    // short lines in character: think a little, and leave room for it before the words
+    body.max_tokens = Math.max(maxTokens * 4, 2048);
+    body.output_config = { effort: 'low' };
+  } else {
+    body.max_tokens = maxTokens;
+    if (temperature !== undefined) body.temperature = temperature;
+  }
+  if (CLAUDE_FALLBACK.test(model)) {
+    // if the model declines (a safety classifier), the API retries it on a suitable model in the same call
+    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+    body.fallbacks = 'default';
+  }
+  return { url: `${trimSlash(provider.baseUrl || 'https://api.anthropic.com/v1')}/messages`, headers, body };
+}
+
+/** The chat-completions request for an OpenAI-compatible server. */
+export function openaiRequest(provider, model, { system, prompt, maxTokens = 320, temperature }) {
+  const headers = {};
+  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
+  if (/openrouter\.ai/.test(provider.baseUrl || '')) { headers['HTTP-Referer'] = typeof location !== 'undefined' ? location.origin : 'https://watercooler.local'; headers['X-Title'] = 'Watercooler'; }
+  const body = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] };
+  const reasoning = OPENAI_REASONING.test(model.replace(/^openai\//, ''));
+  if (reasoning) body.max_completion_tokens = Math.max(maxTokens * 4, 2048);
+  else {
+    body.max_tokens = maxTokens;
+    if (temperature !== undefined) body.temperature = temperature;
+  }
+  return { url: `${trimSlash(provider.baseUrl)}/chat/completions`, headers, body };
+}
+
+/** A 400 that names a parameter the model won't take: drop it (and its kin) and try once more. */
+function withoutRejected(body, message) {
+  const m = String(message || '').toLowerCase();
+  const out = { ...body };
+  let changed = false;
+  for (const k of ['temperature', 'top_p', 'top_k']) if (k in out && m.includes(k)) { delete out[k]; changed = true; }
+  if (m.includes('max_tokens') && 'max_tokens' in out && /max_completion_tokens/.test(m)) { out.max_completion_tokens = out.max_tokens; delete out.max_tokens; changed = true; }
+  if ((m.includes('effort') || m.includes('output_config')) && out.output_config) { delete out.output_config; changed = true; }
+  if (m.includes('fallbacks') && out.fallbacks) { delete out.fallbacks; changed = true; }
+  return changed ? out : null;
+}
+
+async function send(req, signal) {
+  let res = await llmFetch(req.url, { headers: req.headers, body: req.body, signal });
+  if (res.status === 400) {
+    const err = await errorOf(res);
+    const retry = withoutRejected(req.body, err.message);
+    if (!retry) throw err;
+    const headers = { ...req.headers };
+    if (!retry.fallbacks) delete headers['anthropic-beta'];
+    res = await llmFetch(req.url, { headers, body: retry, signal });
+  }
+  if (!res.ok) throw await errorOf(res);
+  return res;
+}
+
+export async function* streamChat(provider, model, { system, prompt, maxTokens = 320, temperature, signal }) {
   if (provider.type === 'anthropic') {
-    const res = await llmFetch(`${trimSlash(provider.baseUrl || 'https://api.anthropic.com/v1')}/messages`, {
-      headers: { 'x-api-key': provider.apiKey || '', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: { model, system, max_tokens: maxTokens, temperature, stream: true, messages: [{ role: 'user', content: prompt }] },
-      signal,
-    });
-    if (!res.ok) throw await errorOf(res);
+    const res = await send(anthropicRequest(provider, model, { system, prompt, maxTokens, temperature }), signal);
+    let said = false;
     for await (const data of sse(res)) {
       let j; try { j = JSON.parse(data); } catch { continue; }
-      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') yield j.delta.text;
+      // thinking blocks stream too; only the text is the line
+      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { said = true; yield j.delta.text; }
+      if (j.type === 'message_delta' && j.delta?.stop_reason === 'refusal' && !said) throw new Error('the model declined to answer this one');
       if (j.type === 'error') throw new Error(j.error?.message || 'stream error');
     }
     return;
   }
   // OpenAI-compatible
-  const headers = {};
-  if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
-  if (/openrouter\.ai/.test(provider.baseUrl)) { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = 'Watercooler'; }
-  const res = await llmFetch(`${trimSlash(provider.baseUrl)}/chat/completions`, {
-    headers,
-    body: { model, stream: true, max_tokens: maxTokens, temperature, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] },
-    signal,
-  });
-  if (!res.ok) throw await errorOf(res);
+  const res = await send(openaiRequest(provider, model, { system, prompt, maxTokens, temperature }), signal);
   if (!(res.headers.get('content-type') || '').includes('event-stream')) {
     const j = await res.json();
     yield j.choices?.[0]?.message?.content || '';
@@ -121,6 +183,6 @@ export async function listModels(provider) {
 
 export async function testProvider(provider, model) {
   let out = '';
-  for await (const piece of streamChat(provider, model, { system: 'You are terse.', prompt: 'Reply with exactly: ok', maxTokens: 12, temperature: 0 })) out += piece;
+  for await (const piece of streamChat(provider, model, { system: 'You are terse.', prompt: 'Reply with exactly: ok', maxTokens: 40 })) out += piece;
   return out.trim() || '(empty reply)';
 }
