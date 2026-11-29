@@ -4,6 +4,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { canvasTexture, clamp, lerp, rng, smoothstep, wrapText } from './util.js';
+import { toToon } from './toon.js';
+
+// toon-shaded everywhere except the glass, water and bubbles
+const std = (o) => toToon(new THREE.MeshStandardMaterial(o));
 
 const BASE_H = 0.95;
 const JUG_TOP = 1.475;
@@ -41,7 +45,7 @@ export const SURPRISES = {
 
 function fishMesh(spec) {
   const g = new THREE.Group();
-  const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45, ...extra });
+  const mat = (c, extra = {}) => std({ color: c, roughness: 0.45, ...extra });
   if (spec.duck) {
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), mat(spec.body, { roughness: 0.3 }));
     body.scale.set(1.25, 0.85, 1);
@@ -202,9 +206,9 @@ export class Cooler {
   build() {
     const fancy = this.skin === 'sf';
     const fine = this.skin === 'fine';
-    const cab = new THREE.MeshStandardMaterial({ color: fancy ? 0x2a2c30 : fine ? 0xd8cbb0 : 0xeeeeea, roughness: fancy ? 0.42 : 0.55, metalness: fancy ? 0.25 : 0.05 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.6 });
-    const trim = new THREE.MeshStandardMaterial({ color: fancy ? 0xc8a060 : 0xb8bcc2, roughness: 0.3, metalness: fancy ? 0.9 : 0.6 });
+    const cab = std({ color: fancy ? 0x2a2c30 : fine ? 0xd8cbb0 : 0xeeeeea, roughness: fancy ? 0.42 : 0.55, metalness: fancy ? 0.25 : 0.05 });
+    const dark = std({ color: 0x1d1f22, roughness: 0.6 });
+    const trim = std({ color: fancy ? 0xc8a060 : 0xb8bcc2, roughness: 0.3, metalness: fancy ? 0.9 : 0.6 });
 
     const body = new THREE.Mesh(new RoundedBoxGeometry(0.32, BASE_H, 0.32, 4, 0.025), cab);
     body.position.y = BASE_H / 2; body.castShadow = body.receiveShadow = true;
@@ -218,7 +222,7 @@ export class Cooler {
     tray.position.set(0, 0.615, 0.17);
     this.group.add(tray);
     for (const [x, c] of [[-0.05, 0x2f7fe0], [0.05, 0xe03a2f]]) {
-      const tap = new THREE.Mesh(new RoundedBoxGeometry(0.035, 0.045, 0.05, 2, 0.008), new THREE.MeshStandardMaterial({ color: c, roughness: 0.35 }));
+      const tap = new THREE.Mesh(new RoundedBoxGeometry(0.035, 0.045, 0.05, 2, 0.008), std({ color: c, roughness: 0.35 }));
       tap.position.set(x, 0.79, 0.18); tap.castShadow = true;
       const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.02, 10), trim);
       spout.position.set(x, 0.76, 0.19);
@@ -226,12 +230,12 @@ export class Cooler {
     }
     if (fine) {
       // scorched from the foot up, but holding
-      const soot = new THREE.Mesh(new THREE.BoxGeometry(0.322, 0.22, 0.322), new THREE.MeshStandardMaterial({ color: 0x2a1a10, transparent: true, opacity: 0.55, roughness: 1 }));
+      const soot = new THREE.Mesh(new THREE.BoxGeometry(0.322, 0.22, 0.322), std({ color: 0x2a1a10, transparent: true, opacity: 0.55, roughness: 1 }));
       soot.position.y = 0.11; this.group.add(soot);
     }
 
     // brand plate
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.05), new THREE.MeshStandardMaterial({
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.05), std({
       map: canvasTexture(256, 80, (g, w, h) => {
         g.fillStyle = fancy ? '#2a2c30' : '#e9e9e4'; g.fillRect(0, 0, w, h);
         g.fillStyle = fancy ? '#c8a060' : '#2f6fb8';
@@ -245,7 +249,7 @@ export class Cooler {
     // cup dispenser on the side
     const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.3, 16, 1, true), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.1 }));
     tube.position.set(0.2, 0.62, 0.02);
-    const cups = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.026, 0.26, 16), new THREE.MeshStandardMaterial({ color: fancy ? 0xf1e6d2 : 0xffffff, roughness: 0.7 }));
+    const cups = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.026, 0.26, 16), std({ color: fancy ? 0xf1e6d2 : 0xffffff, roughness: 0.7 }));
     cups.position.copy(tube.position).add(new THREE.Vector3(0, -0.015, 0));
     const holder = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.005, 6, 20), trim);
     holder.rotation.x = Math.PI / 2; holder.position.set(0.2, 0.47, 0.02);
@@ -263,10 +267,11 @@ export class Cooler {
     jug.name = 'cooler';
     this.group.add(jug);
 
-    this.water = new THREE.Mesh(new THREE.LatheGeometry(latheProfile(0.965, WATER_LEVEL, true), 48), new THREE.MeshPhysicalMaterial({
-      color: fine ? 0xc8e2e8 : 0xbfe6ff, transmission: 1, roughness: 0.06, thickness: 0.18, ior: 1.33,
-      attenuationColor: new THREE.Color(fine ? 0x9ab8a8 : 0x5ab2e8), attenuationDistance: 0.6, envMapIntensity: 1.2,
-    }));
+    this.water = new THREE.Mesh(new THREE.LatheGeometry(latheProfile(0.965, WATER_LEVEL, true), 48), toToon(new THREE.MeshStandardMaterial({
+      // cartoon water: a flat candy blue you can see the fish through
+      color: fine ? 0x9ab8a8 : 0x5bc0eb, transparent: true, opacity: 0.45, depthWrite: false,
+    })));
+    this.water.renderOrder = 1;
     this.water.name = 'cooler';
     this.waterPivot = new THREE.Group();
     this.waterPivot.position.y = 0.95;
@@ -279,7 +284,7 @@ export class Cooler {
       const r = rng(11);
       for (let i = 0; i < 7; i++) {
         const lemon = i % 2 === 0;
-        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.004, 20), new THREE.MeshStandardMaterial({
+        const s = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.004, 20), std({
           color: lemon ? 0xf8e070 : 0x9ccc6a, roughness: 0.6,
           map: canvasTexture(64, 64, (g, w) => {
             g.fillStyle = lemon ? '#f4d23c' : '#5c9a3a'; g.beginPath(); g.arc(w / 2, w / 2, w / 2, 0, 7); g.fill();
@@ -321,7 +326,7 @@ export class Cooler {
       pos.setY(i, y);
     }
     geo.computeVertexNormals();
-    this.paperMat = new THREE.MeshStandardMaterial({ map: paperTexture([], this.skin), roughness: 0.92, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: 0 });
+    this.paperMat = std({ map: paperTexture([], this.skin), roughness: 0.92, side: THREE.DoubleSide, emissive: 0xffffff, emissiveIntensity: 0 });
     this.paper = new THREE.Mesh(geo, this.paperMat);
     this.paper.rotation.y = -0.18;
     this.paper.castShadow = true;

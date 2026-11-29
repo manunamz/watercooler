@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { OutlineEffect } from 'three/examples/jsm/effects/OutlineEffect.js';
 import { Cooler } from './cooler.js';
-import { Character, randomLook } from './character.js';
+import { Character, distinctColor, randomLook } from './character.js';
+import { outlineSafe, toonify } from './toon.js';
 import { buildOffice } from './skins/office.js';
 import { buildSF } from './skins/sf.js';
 import { clamp, damp, disposeTree, hashString } from './util.js';
 
 export const SKINS = {
-  office: { name: 'Average office', blurb: 'Carpet tiles, a flickering light, a potluck sign-up.' },
+  office: { name: 'Average office', blurb: 'Maple floors, a flickering light, a potluck sign-up.' },
   sf: { name: 'SF high-rise', blurb: 'A corner office forty floors over San Francisco.' },
   fine: { name: 'This is fine', blurb: 'The office is on fire. Everyone is fine.' },
 };
@@ -21,9 +23,12 @@ export class World {
     this.audio = audio;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    // flat toon colors read truest without tone mapping (as in Agent Office)
+    this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // ink outlines, drawn over the coworkers and the cooler only (the room stays clean)
+    this.outline = new OutlineEffect(this.renderer, { defaultThickness: 0.0035, defaultColor: [0.17, 0.18, 0.26] });
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(58, 1, 0.05, 400);
     this.camera.position.copy(PLAYER);
@@ -78,6 +83,7 @@ export class World {
     if (this.cooler) { this.scene.remove(this.cooler.group); disposeTree(this.cooler.group); }
     this.skinId = id;
     this.skin = id === 'sf' ? buildSF({ quality: this.quality, phase: sfPhase }) : buildOffice({ fine: id === 'fine', quality: this.quality });
+    toonify(this.skin.group);
     this.scene.add(this.skin.group);
     this.scene.fog = this.skin.fog;
     this.scene.background = new THREE.Color(this.skin.background);
@@ -86,6 +92,8 @@ export class World {
     this.camera.far = this.skin.far || 400;
     this.camera.updateProjectionMatrix();
     this.cooler = new Cooler({ skin: id, audio: this.audio });
+    toonify(this.cooler.group);
+    outlineSafe(this.cooler.group);
     this.cooler.onSurprise = (kind, label) => this.emit('surprise', kind, label);
     this.scene.add(this.cooler.group);
     if (this.articles) this.cooler.setArticles(this.articles);
@@ -100,12 +108,22 @@ export class World {
     for (const c of this.characters) { this.agentRoot.remove(c.root); disposeTree(c.root); }
     const n = specs.length;
     const step = Math.min(62, 250 / Math.max(1, n));
+    // the jug hides whoever stands straight across from you, so turn the circle to leave that spot open
+    const hidden = Math.atan2(-PLAYER.x, -PLAYER.z) * 180 / Math.PI + 360;
+    const gap = (shift) => Math.min(...specs.map((_, i) => { const d = Math.abs(((180 + (i - (n - 1) / 2) * step + shift - hidden) % 360 + 540) % 360 - 180); return d; }));
+    let shift = 0;
+    for (let k = -step / 2; k <= step / 2; k += 1) if (gap(k) > gap(shift) + 0.5 || (Math.abs(gap(k) - gap(shift)) <= 0.5 && Math.abs(k) < Math.abs(shift))) shift = k;
+    const taken = [];
     this.characters = specs.map((spec, i) => {
-      const look = randomLook(spec.lookSeed ?? hashString(spec.id || spec.name));
+      const look = randomLook(spec.lookSeed ?? hashString(spec.id || spec.name), spec.look);
+      // no two beans the same color, unless the player picked it
+      if (!spec.look?.color) look.color = distinctColor(look.color, taken);
+      taken.push(look.color);
       const c = new Character({ name: spec.name, look, cup: this.skin?.cup || 'paper', voicePitch: spec.voicePitch || 1 });
       c.spec = spec;
-      const theta = THREE.MathUtils.degToRad(180 + (i - (n - 1) / 2) * step);
-      const R = 1.25 + (i % 2) * 0.08;
+      outlineSafe(c.root);
+      const theta = THREE.MathUtils.degToRad(180 + (i - (n - 1) / 2) * step + shift);
+      const R = (n > 4 ? 1.32 : 1.22) + (i % 2) * 0.08;
       c.root.position.set(Math.sin(theta) * R, 0, Math.cos(theta) * R);
       c.root.rotation.y = Math.atan2(-c.root.position.x, -c.root.position.z);
       c.homeYaw = c.root.rotation.y;
@@ -139,6 +157,7 @@ export class World {
     el.addEventListener('pointermove', (e) => {
       const rect = el.getBoundingClientRect();
       this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      this.mouse = { x: e.clientX, y: e.clientY };
       if (drag && this.mode === 'play') {
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
         drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -150,7 +169,7 @@ export class World {
       }
     });
     el.addEventListener('pointerup', (e) => {
-      if (drag && drag.moved < 6) this.click();
+      if (drag && drag.moved < 6) this.click(e);
       drag = null;
       try { el.releasePointerCapture(e.pointerId); } catch { /* fine */ }
     });
@@ -174,7 +193,7 @@ export class World {
   pick() {
     if (this.pointer.x < -2 || !this.cooler) return null;
     this.raycaster.setFromCamera(this.pointer, this.camera);
-    const targets = [this.cooler.group, this.agentRoot];
+    const targets = [this.cooler.group, this.agentRoot, ...(this.skin?.links || [])];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
       if (h.distance > 6) break;
@@ -183,18 +202,20 @@ export class World {
         if (o.name === 'newspaper') return { kind: 'newspaper' };
         if (o.userData.character) return { kind: 'agent', character: o.userData.character };
         if (o.name === 'cooler') return { kind: 'cooler' };
+        if (o.userData.link) return { kind: 'link', object: o, link: o.userData.link };
         o = o.parent;
       }
     }
     return null;
   }
 
-  click() {
+  click(e) {
     if (this.mode !== 'play') return;
     const p = this.pick();
     if (!p) return;
     if (p.kind === 'newspaper') this.emit('newspaper');
-    else if (p.kind === 'agent') this.emit('agent', p.character);
+    else if (p.kind === 'agent') this.emit('agent', p.character, !!e?.shiftKey);
+    else if (p.kind === 'link') window.open(p.link.url, '_blank', 'noopener,noreferrer');
     else if (p.kind === 'cooler') {
       this.audio.pour();
       this.cooler.glug(1.2);
@@ -240,7 +261,8 @@ export class World {
     // hover
     if (this.mode === 'play') {
       const p = this.pick();
-      const key = p ? (p.kind === 'agent' ? p.character : p.kind) : null;
+      const key = p ? (p.kind === 'agent' ? p.character : p.kind === 'link' ? p.object : p.kind) : null;
+      this.hoverLink = p?.kind === 'link' ? p.object : null;
       if (key !== this.hovered) {
         this.hovered = key;
         this.cooler?.hover(p?.kind === 'newspaper');
@@ -254,5 +276,11 @@ export class World {
     for (const c of this.characters) c.update(dt, this);
     for (const h of this.frameHooks) h(dt, t);
     this.renderer.render(this.scene, this.camera);
+    if (this.quality !== 'low') {
+      this.outline.renderOutline(this.agentRoot, this.camera);
+      if (this.cooler) this.outline.renderOutline(this.cooler.group, this.camera);
+      // a clickable prop gets an ink outline while you point at it
+      if (this.hoverLink) this.outline.renderOutline(this.hoverLink, this.camera);
+    }
   }
 }
