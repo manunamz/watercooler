@@ -223,8 +223,9 @@ export class SettingsPanel {
           <label class="inline">Refresh every<input type="number" min="2" max="240" data-social-num="refreshMins" value="${so.refreshMins || 10}"> min</label></div>
         <ul class="sources">${(so.sources || []).map((x, i) => `
           <li><label class="check"><input type="checkbox" data-social-src="${i}" ${x.enabled ? 'checked' : ''}> <b>${NETWORKS[x.type]?.icon || ''} ${esc(x.name || NETWORKS[x.type]?.name)}</b></label><span class="url">${esc(desc(x))}</span><button class="ghost danger sm" data-act="rm-social" data-v="${i}">✕</button></li>`).join('')}</ul>
+        <div class="row wrap"><span class="lbl">Add from</span>${Object.entries(NETWORKS).map(([k, v]) => `<button class="chip sm ${k === kind ? 'on' : ''}" data-act="social-kind" data-v="${k}">${v.icon} ${v.name === 'Feed' ? 'RSS / Atom feed' : v.name}</button>`).join('')}</div>
         <div class="row wrap add-social">
-          <select data-act="social-kind">${Object.entries(NETWORKS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v.icon} ${v.name === 'Feed' ? 'RSS / Atom feed' : v.name}</option>`).join('')}</select>
+
           ${fields[kind]}
           <button data-act="add-social">Add</button>
         </div>
@@ -436,6 +437,7 @@ export class SettingsPanel {
         if (chosen) { for (const a of s.agents) { a.providerId = chosen.id; a.model = ''; } this.commit('agents-soft'); this.render(); }
         break;
       }
+      case 'social-kind': this.newSocial = t.dataset.v as Network; this.render(); break;
       case 'add-social': this.addSocial(); break;
       case 'apply-ranker': {
         const code = this.body.querySelector<HTMLTextAreaElement>('[data-news-code]')!.value;
@@ -525,7 +527,6 @@ export class SettingsPanel {
       return;
     }
     if (t.dataset.opml !== undefined && t.files?.[0]) { this.importOpml(t.files[0]); return; }
-    if (t.dataset.act === 'social-kind' && isChange) { this.newSocial = t.value as Network; this.render(); return; }
     if (t.dataset.socialShow !== undefined) { s.social.show = t.checked; this.commit('social'); return; }
     if (t.dataset.socialSrc !== undefined) { s.social.sources[+t.dataset.socialSrc].enabled = t.checked; this.commit('social'); return; }
     if (t.dataset.socialNum && isChange) { setField(s.social, t.dataset.socialNum, Math.max(+t.min, Math.min(+t.max, +t.value || 10))); this.commit('social'); return; }
