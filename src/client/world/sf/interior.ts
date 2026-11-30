@@ -364,7 +364,8 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
   const neon = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshBasicMaterial({ map: neonTex('stay curious'), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
   neon.position.set(RW - 0.07, 2.62, 2.45);
   S.push(rb(0.05, 0.56, 1.75, 0.06, 0x3d405b, RW - 0.035, 2.34, 2.45)); neon.rotation.y = -Math.PI / 2; group.add(neon);
-  plant(S, r, 'fig', 5.35, 3.75, 1.1);
+  // a fig in the back corner, unless that corner is the way out to the open floor
+  if (!openPlan) plant(S, r, 'fig', 5.35, 3.75, 1.1);
 
   // --- back wall: the espresso bar (kombucha on tap), open shelves, a chalkboard menu
   {
