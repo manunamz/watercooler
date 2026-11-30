@@ -288,9 +288,15 @@ export class Cooler {
     this.nextSurprise -= dt;
     if (this.nextSurprise <= 0) { this.triggerSurprise(); this.nextSurprise = 70 + Math.random() * 110; }
 
-    // water slosh: damped spring on tilt
-    this.wobbleV += -this.wobble * 40 * dt - this.wobbleV * 2.5 * dt;
-    this.wobble += this.wobbleV * dt * 10;
+    // water slosh: a damped spring on tilt. It's stiff, so it steps in small slices (one big step
+    // after a slow frame overshoots and it flies apart), and the tilt is capped
+    for (let left = Math.min(dt, 0.25); left > 0; left -= 1 / 240) {
+      const h = Math.min(left, 1 / 240);
+      this.wobbleV += -this.wobble * 40 * h - this.wobbleV * 2.5 * h;
+      this.wobble += this.wobbleV * h * 10;
+    }
+    this.wobble = Math.max(-0.12, Math.min(0.12, this.wobble));
+    this.wobbleV = Math.max(-0.5, Math.min(0.5, this.wobbleV));
     this.waterPivot.rotation.x = this.wobble * Math.sin(t * 7.3);
     this.waterPivot.rotation.z = this.wobble * Math.cos(t * 6.1);
 
