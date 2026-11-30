@@ -143,7 +143,7 @@ export interface Edition {
   errors?: string[];
 }
 
-export type Network = 'breaking' | 'bluesky' | 'mastodon' | 'x' | 'rss';
+export type Network = 'breaking' | 'bluesky' | 'mastodon' | 'x' | 'hn' | 'lobsters' | 'rss';
 
 /** A post on the social feed rail, the same shape whatever network it's from. */
 export interface Post {

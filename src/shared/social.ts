@@ -14,6 +14,8 @@ export const NETWORKS: Record<Network, { name: string; icon: string }> = {
   bluesky: { name: 'Bluesky', icon: '🦋' },
   mastodon: { name: 'Mastodon', icon: '🐘' },
   x: { name: 'X', icon: '𝕏' },
+  hn: { name: 'Hacker News', icon: '🟧' },
+  lobsters: { name: 'Lobsters', icon: '🦞' },
   rss: { name: 'Feed', icon: '📡' },
 };
 
@@ -146,6 +148,42 @@ async function mastodon(http: Http, src: SocialSource): Promise<Post[]> {
   else if (src.mode === 'local') list = await getJson(http, `${base}/timelines/public?local=true&limit=40`) as MastoStatus[];
   else list = await getJson(http, `${base}/trends/statuses?limit=40`) as MastoStatus[];
   return list.filter((s) => !s.sensitive && !(s.reblog?.sensitive)).map((s) => mastoPost(s, inst));
+}
+
+// --- tech: Hacker News and Lobsters, newest first unless you pick otherwise --------------------------
+
+/** What each tech site can show, the first being the default: its newest submissions. */
+export const TECH_MODES: Record<'hn' | 'lobsters', Record<string, string>> = {
+  hn: { newest: 'Newest', front: 'Front page', show: 'Show HN', ask: 'Ask HN' },
+  lobsters: { newest: 'Newest', hottest: 'Hottest' },
+};
+
+interface HnHit { objectID: string; title?: string; url?: string; author: string; points?: number; num_comments?: number; created_at_i: number }
+const HN_QUERY: Record<string, string> = { newest: 'search_by_date?tags=story', front: 'search?tags=front_page', show: 'search_by_date?tags=show_hn', ask: 'search_by_date?tags=ask_hn' };
+const host = (u?: string) => { try { return u ? new URL(u).hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
+
+/** Hacker News, through Algolia's public HN API (no login, and browsers may call it directly). */
+async function hn(http: Http, src: SocialSource): Promise<Post[]> {
+  const j = await getJson(http, `https://hn.algolia.com/api/v1/${HN_QUERY[src.mode || 'newest'] || HN_QUERY.newest}&hitsPerPage=40`) as { hits: HnHit[] };
+  return j.hits.filter((h) => h.title).map((h) => ({
+    id: `hn:${h.objectID}`, network: 'hn' as const,
+    author: { name: h.author, handle: host(h.url) || 'news.ycombinator.com', avatar: '' },
+    text: h.title!, url: `https://news.ycombinator.com/item?id=${h.objectID}`, link: h.url || '', image: '',
+    createdAt: h.created_at_i * 1000, likes: h.points || 0, reposts: 0, replies: h.num_comments || 0,
+  }));
+}
+
+interface LobstersStory { short_id: string; title: string; url: string; comments_url: string; submitter_user: string | { username: string }; score: number; comment_count: number; created_at: string; tags: string[] }
+
+/** Lobsters' public JSON (it doesn't allow browsers to call it, so it goes through the local server). */
+async function lobsters(http: Http, src: SocialSource): Promise<Post[]> {
+  const list = await getJson(http, `https://lobste.rs/${src.mode === 'hottest' ? 'hottest' : 'newest'}.json`) as LobstersStory[];
+  return list.map((s) => ({
+    id: `lobsters:${s.short_id}`, network: 'lobsters' as const,
+    author: { name: typeof s.submitter_user === 'string' ? s.submitter_user : s.submitter_user.username, handle: s.tags.map((t) => `#${t}`).join(' ') || host(s.url), avatar: '' },
+    text: s.title, url: s.comments_url, link: s.url || '', image: '',
+    createdAt: Date.parse(s.created_at) || 0, likes: s.score || 0, reposts: 0, replies: s.comment_count || 0,
+  }));
 }
 
 // --- any feed, read as posts (YouTube channels, a blog, Reddit when it lets us) ----------------------
@@ -288,7 +326,7 @@ async function breaking(http: Http, src: SocialSource, now = Date.now()): Promis
   });
 }
 
-const FETCHERS: Record<Network, (http: Http, src: SocialSource) => Promise<Post[]>> = { breaking, bluesky, mastodon, x, rss };
+const FETCHERS: Record<Network, (http: Http, src: SocialSource) => Promise<Post[]>> = { breaking, bluesky, mastodon, x, hn, lobsters, rss };
 
 /**
  * Posts from every enabled source, newest first, de-duplicated; errors come back by source name.

@@ -115,3 +115,40 @@ test('breaking: only the outlets picked, and a clear error when nothing is fresh
   const fox = await loadSocial({ show: true, refreshMins: 10, sources: [{ id: 'b', type: 'breaking', enabled: true, outlets: ['fox'] }] }, http);
   assert.equal(fox.posts[0].author.name, 'Fox News');
 });
+
+/** Answers GETs whose URL contains a key, and remembers what was asked for. */
+function getHttp(replies: Record<string, unknown>) {
+  const calls: { url: string }[] = [];
+  const http: Http = {
+    get: async (url) => { calls.push({ url }); const k = Object.keys(replies).find((x) => url.includes(x)); return k ? new Response(JSON.stringify(replies[k])) : new Response('', { status: 404 }); },
+    call: async () => new Response('{}'),
+  };
+  return { http, calls };
+}
+
+test('hacker news: newest stories by default, the thread as the post and the article as its link', async () => {
+  const { http, calls } = getHttp({ 'hn.algolia.com': { hits: [
+    { objectID: '1', title: 'Show HN: a tiny database', url: 'https://www.example.com/db', author: 'ada', points: 12, num_comments: 3, created_at_i: 1_800_000_000 },
+    { objectID: '2', author: 'nobody', created_at_i: 1_800_000_100 },
+  ] } });
+  const { posts } = await loadSocial({ show: true, sources: [{ id: 'hn', type: 'hn', enabled: true }] } as SocialSettings, http);
+  assert.match(calls[0].url, /search_by_date\?tags=story/);
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].url, 'https://news.ycombinator.com/item?id=1');
+  assert.equal(posts[0].link, 'https://www.example.com/db');
+  assert.equal(posts[0].author.handle, 'example.com');
+  assert.equal(posts[0].likes, 12);
+  await loadSocial({ show: true, sources: [{ id: 'hn', type: 'hn', mode: 'front', enabled: true }] } as SocialSettings, http);
+  assert.match(calls[1].url, /search\?tags=front_page/);
+});
+
+test('lobsters: newest by default, tags as the handle', async () => {
+  const { http, calls } = getHttp({ 'lobste.rs': [
+    { short_id: 'ab', title: 'Rust 2.0 notes', url: 'https://example.org/r', comments_url: 'https://lobste.rs/s/ab', submitter_user: 'grace', score: 7, comment_count: 2, created_at: '2026-11-30T10:00:00-06:00', tags: ['rust', 'release'] },
+  ] });
+  const { posts } = await loadSocial({ show: true, sources: [{ id: 'l', type: 'lobsters', enabled: true }] } as SocialSettings, http);
+  assert.match(calls[0].url, /lobste\.rs\/newest\.json/);
+  assert.equal(posts[0].author.name, 'grace');
+  assert.equal(posts[0].author.handle, '#rust #release');
+  assert.equal(posts[0].url, 'https://lobste.rs/s/ab');
+});
