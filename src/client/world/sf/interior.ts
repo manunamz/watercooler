@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { rb, rbc, type Rng, type Updater } from './kit';
 import type { Quality } from '../../../shared/types';
 import { buildBonsai } from '../props/bonsai';
-import { buildCorgi } from '../props/corgi';
+import { buildCat } from '../props/cat';
 import { box, canvasTexture, cyl, place, rng, tint } from '../util';
 
 export const RW = 6, RZ0 = -4.2, RZ1 = 4.2, RH = 3.3; // room: x in [-RW, RW], z in [RZ0, RZ1], ceiling RH
@@ -459,7 +459,7 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
     });
   }
 
-  // --- back left: a reading nook with the corgi, a mustard armchair, a side table and lamp, a gallery wall
+  // --- back left: a reading nook with the office cat, a mustard armchair, a side table and lamp, a gallery wall
   {
     const nookRug = new THREE.Mesh(new THREE.CircleGeometry(1.25, 48), new THREE.MeshStandardMaterial({ map: stripeRugTex('#ffd6a5', '#f4a261', '#fff6ea'), roughness: 1 }));
     nookRug.rotation.x = -Math.PI / 2; nookRug.position.set(-4.4, 0.007, 2.9); nookRug.receiveShadow = true; group.add(nookRug);
@@ -498,11 +498,13 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
     for (const g of tg) { g.rotateX(0.07); g.rotateY(az + Math.PI); g.translate(x, 1.28, z); G.push(g); }
   }
 
-  // --- the corgi, asleep on its bed in the nook (with its ball)
-  const corgi = buildCorgi(-3.75, 2.35, 0.35);
-  group.add(corgi.group);
-  updaters.push((_dt, t) => corgi.update(t));
-  S.push(tint(place(new THREE.SphereGeometry(0.05, 12, 10), -3.37, 0.05, 2.72), 0xc6e45a));
+  // --- the office cat, asleep on its bed in the nook (and its ball of yarn)
+  const cat = buildCat(-3.75, 2.35, 0.35);
+  group.add(cat.group);
+  updaters.push((_dt, t) => cat.update(t));
+  S.push(tint(place(new THREE.SphereGeometry(0.055, 14, 12), -3.37, 0.055, 2.72), 0xe5989b));
+  for (const [rx, rz] of [[0.4, 0.2], [1.2, -0.5], [-0.6, 1.1]]) S.push(tint(place(new THREE.TorusGeometry(0.056, 0.004, 4, 20), -3.37, 0.055, 2.72, rx, 0, rz), 0xc9707a));
+  S.push(tint(place(new THREE.CylinderGeometry(0.004, 0.004, 0.3, 4), -3.25, 0.004, 2.84, 0, -0.81, Math.PI / 2), 0xc9707a)); // a loose strand along the floor
 
   // a few more plants round the room
   plant(S, r, 'snake', -2.6, -3.75, 0.9, 0, C.potAlt);
@@ -521,11 +523,14 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
   }
   const fairyMat = new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffc870, emissiveIntensity: 1 });
   group.add(new THREE.Mesh(mergeSimple(fairy), fairyMat));
-  // the corgi's water bowl and a chewed rope toy; a basket of throws by the reading chair
+  // the cat's water bowl and a toy mouse; a basket of throws by the reading chair
   // (an open bowl turned on a lathe, the water well below its rim so the two never fight)
   const bowl = new THREE.LatheGeometry([[0, 0.004], [0.085, 0.004], [0.11, 0.055], [0.118, 0.066], [0.106, 0.068], [0.088, 0.018], [0, 0.018]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
   S.push(tint(place(bowl, -3.15, 0, 2.95), 0xef476f), tint(place(new THREE.CircleGeometry(0.1, 24), -3.15, 0.046, 2.95, -Math.PI / 2), 0x8ecae6));
-  S.push(place(tint(new THREE.TorusGeometry(0.07, 0.022, 6, 12), 0xf4a261), -3.4, 0.022, 1.95, Math.PI / 2));
+  // (the mouse: a grey felt body, pink ears and a string tail)
+  S.push(tint(place(new THREE.SphereGeometry(0.04, 12, 8), -3.4, 0.025, 1.95, 0, 0.6, 0, 1.5, 0.7, 1), 0xa8a8b3));
+  for (const s of [-1, 1]) S.push(tint(place(new THREE.CircleGeometry(0.016, 10), -3.36 + s * 0.012, 0.05, 1.93 + s * 0.016, 0, 0.6 + Math.PI / 2, 0), 0xf4a5a5));
+  S.push(tint(place(new THREE.CylinderGeometry(0.003, 0.003, 0.12, 4), -3.48, 0.006, 2.0, Math.PI / 2, 0, 0.6 + Math.PI / 2), 0xf4a5a5));
   S.push(cyl(0.24, 0.2, 0.36, 0xe0b487, -4.15, 0, 3.95, 16), place(tint(new THREE.TorusGeometry(0.17, 0.06, 6, 14), 0xbde0fe), -4.15, 0.38, 3.95, Math.PI / 2 + 0.3), place(tint(new THREE.TorusGeometry(0.15, 0.06, 6, 14), 0xf7c6c7), -4.12, 0.42, 3.92, Math.PI / 2 - 0.2));
   // everything that glows: lamp bulbs (one mesh)
   const glowMat = new THREE.MeshStandardMaterial({ color: 0xfff7d6, emissive: 0xffe08a, emissiveIntensity: 1.2 });
