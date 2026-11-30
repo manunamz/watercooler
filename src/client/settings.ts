@@ -65,6 +65,12 @@ export function loadSettings(): Settings {
       if (!s.social.sources.some((x) => x.type === 'breaking')) s.social.sources.unshift({ id: 'breaking', type: 'breaking', name: 'Breaking news', enabled: true });
       s.social.breakingAdded = true;
     }
+    // once: the feed used to start with Bluesky Discover and Mastodon trending, which are mostly
+    // strangers' personal posts; they're one click away in Settings for anyone who wants them back
+    if (!raw.social?.oldDefaultsCleared) {
+      s.social.sources = s.social.sources.filter((x) => x.id !== 'bsky-discover' && x.id !== 'masto-trends');
+      s.social.oldDefaultsCleared = true;
+    }
     // ABC's "top stories" feed stopped updating; its US headlines feed is the live one
     for (const src of s.news.sources || []) if (src.url === 'https://feeds.abcnews.com/abcnews/topstories') src.url = 'https://feeds.abcnews.com/abcnews/usheadlines';
     return s;

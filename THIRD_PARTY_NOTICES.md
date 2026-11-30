@@ -1,3 +1,10 @@
+# Third-party notices
+
+Watercooler itself is MIT-licensed (see LICENSE). It builds on the work below; each part keeps its
+own license.
+
+---
+
 Watercooler's look borrows from Agent Office (https://github.com/AgentSystemLabs/agent-office):
 its palette, toon-shading ramp, UI styling and the proportions of its bean-shaped agent.
 Those parts are used under its MIT license:
@@ -40,3 +47,39 @@ Elevation in the same file comes from AWS Terrain Tiles (Tilezen / Mapzen),
 https://registry.opendata.aws/terrain-tiles/ . In this area they are derived from
 USGS 3D Elevation Program (3DEP) data, which is in the public domain (U.S. Geological
 Survey), with NOAA coastal relief / ETOPO1 bathymetry for the bay (public domain).
+
+---
+
+Speech models (downloaded by the browser from Hugging Face the first time speech is turned on; not
+included in this repository or the build)
+
+- Kokoro-82M (text to speech), https://huggingface.co/hexgrad/Kokoro-82M , ONNX conversion
+  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX : Apache License 2.0.
+- Whisper base.en (speech to text) by OpenAI, https://github.com/openai/whisper , ONNX conversion
+  https://huggingface.co/Xenova/whisper-base.en : MIT License.
+
+---
+
+Fonts (loaded from Google Fonts, not included): Nunito, Playfair Display, Source Serif 4 and
+UnifrakturMaguntia, all under the SIL Open Font License 1.1, https://openfontlicense.org .
+
+---
+
+Libraries bundled into the page or used by the server (full texts ship in each package under
+node_modules):
+
+- three.js 0.180 (MIT), https://github.com/mrdoob/three.js , including the OutlineEffect and
+  BufferGeometryUtils add-ons
+- @huggingface/transformers 3.8 (Apache 2.0), https://github.com/huggingface/transformers.js
+- kokoro-js 1.2 (Apache 2.0), https://github.com/hexgrad/kokoro
+- linkedom 0.18 (ISC), https://github.com/WebReflection/linkedom , server side only
+- @netlify/blobs 11 (MIT), https://github.com/netlify/blobs , demo site only
+
+---
+
+News and posts
+
+Headlines, summaries and images belong to their publishers and authors. Watercooler shows
+headlines and short summaries from public RSS / Atom feeds and public social APIs, always linked
+to the original, and loads images from the publishers' own sites. Sound effects are synthesized in
+the browser; there are no audio files.

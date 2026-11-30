@@ -340,6 +340,7 @@ export class SettingsPanel {
         </div>
         ${n.ranker === 'custom' ? `
         <label class="code">Your ranker <span class="muted small">(the body of <code>score(c, ctx, h)</code>; runs only in this browser)</span>
+          <span class="warn small">It runs with full access to this page, API keys included: only paste code you wrote or have read.</span>
           <textarea data-news-code rows="9" spellcheck="false">${esc(n.customRanker || CUSTOM_EXAMPLE)}</textarea></label>
         <div class="row"><button class="ghost" data-act="apply-ranker">Re-rank the paper</button><button class="ghost" data-act="reset-ranker">Start over from the example</button><span class="status" data-ranker-status></span></div>
         <p class="muted small">Or register one from a script: <code>window.watercooler.news.registerRanker({ id, name, blurb, score(c, ctx) })</code>, then pick it above. See the README.</p>` : ''}

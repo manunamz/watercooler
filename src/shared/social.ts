@@ -24,7 +24,7 @@ export const BSKY_DISCOVER = 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.fee
 export function defaultSocial(): SocialSettings {
   return {
     show: true,
-    breakingAdded: true,
+    breakingAdded: true, oldDefaultsCleared: true,
     refreshMins: 10,
     sources: [
       // the news as it breaks, from the big outlets; social networks are yours to add

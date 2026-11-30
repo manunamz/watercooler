@@ -235,11 +235,12 @@ export class Cooler {
       old?.dispose();
     };
     const lead = articles[0];
-    if (lead?.image) {
+    // (the screen can only draw a photo that comes through our own server; the demo has none)
+    if (lead?.imageProxy) {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = draw; img.onerror = draw;
-      img.src = lead.imageProxy || lead.image;
+      img.src = lead.imageProxy;
       leadImages.set(lead, img);
     }
     draw();

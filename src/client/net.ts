@@ -8,8 +8,9 @@ let apiOk: boolean | null = null;
 
 export function api(path: string) { return path; }
 
-// the demo site serves only the images in its current edition and feed; locally, any image
-export function proxied(url: string) { return url ? api(`/api/img?url=${encodeURIComponent(url)}`) : ''; }
+// locally, images come through the server (so the cooler's screen can draw them); the demo site
+// links straight to the publishers' images instead of serving copies
+export function proxied(url: string) { return url && !DEMO ? api(`/api/img?url=${encodeURIComponent(url)}`) : ''; }
 
 export async function hasApi(): Promise<boolean> {
   if (DEMO) return false; // the demo site has no proxy

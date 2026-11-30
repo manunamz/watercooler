@@ -26,7 +26,7 @@ Both run a small local server next to the game (`src/server/api.ts`). Browsers c
 `netlify.toml` builds a demo version (`VITE_DEMO=1`): coworkers use scripted lines, and a note points people here to hook up their own models. There's no proxy on the public site:
 
 - `netlify/functions/refresh.ts` runs every half hour (and after each deploy, through `deploy-succeeded.ts`). It fetches only the built-in feed list, ranks it with the same code as the game (`src/server/pipeline.ts`), fills in photos from the articles, gathers the social feed with adult and graphic posts filtered out, and stores the results in Netlify Blobs.
-- `netlify/edge-functions/data.ts` serves them from the CDN as `/api/edition` and `/api/social`, plus `/api/img`, which serves only images that are in the current edition or feed.
+- `netlify/edge-functions/data.ts` serves them from the CDN as `/api/edition` and `/api/social`. Images load straight from the publishers' sites; the demo doesn't copy or re-serve them.
 
 Set `VITE_REPO_URL` in the site's environment to the GitHub repo for the note's link. To try the demo build locally: `VITE_DEMO=1 yarn build && yarn start` (the local server makes the same `/api/edition` and `/api/social`).
 

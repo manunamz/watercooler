@@ -193,6 +193,8 @@ export interface SocialSettings {
   show: boolean;
   /** Breaking news has been offered to this player's feed (it's added once, then theirs to remove). */
   breakingAdded?: boolean;
+  /** Whether the old built-in Bluesky Discover and Mastodon trending sources have been taken out (once). */
+  oldDefaultsCleared?: boolean;
   collapsed?: boolean;
   refreshMins: number;
   sources: SocialSource[];

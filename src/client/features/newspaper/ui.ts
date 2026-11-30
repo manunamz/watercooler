@@ -74,6 +74,13 @@ export class Newspaper {
     this.root = root; this.audio = audio; this.onBringUp = onBringUp; this.onClose = onClose; this.onRefresh = onRefresh;
     this.skin = skin;
     this.page = 0; this.pages = [];
+    // a photo that won't load tries the publisher's own copy, then goes (no inline handlers, so no
+    // feed-supplied URL ever ends up inside script)
+    root.addEventListener('error', (e) => {
+      const img = e.target as HTMLImageElement;
+      if (img.tagName !== 'IMG') return;
+      if (!img.dataset.f && img.dataset.direct && img.src !== img.dataset.direct) { img.dataset.f = '1'; img.src = img.dataset.direct; } else img.closest('.img')?.remove();
+    }, true);
     root.innerHTML = `
       <div class="paper-backdrop" data-close></div>
       <div class="paper-wrap" role="dialog" aria-label="Today's newspaper">
@@ -191,7 +198,7 @@ export class Newspaper {
   img(a: Article, cls = '') {
     if (!a.image) return '';
     const direct = safeUrl(a.image);
-    return `<a class="img ${cls}" href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer"><img loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(a.imageProxy || direct)}" onerror="if(this.dataset.f){this.closest('.img').remove()}else{this.dataset.f=1;this.src='${esc(direct)}'}"></a>`;
+    return `<a class="img ${cls}" href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer"><img loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(a.imageProxy || direct)}" data-direct="${esc(direct)}"></a>`;
   }
 
   story(a: Article, size = 'm') {

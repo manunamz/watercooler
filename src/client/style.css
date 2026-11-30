@@ -421,3 +421,5 @@ body.feed-open:has(.feed-rail.collapsed) #hud .log { bottom: 170px; }
 .chip.lens.sometimes { background: var(--paper-2); }
 .chip.lens.strongly { background: var(--accent); color: var(--accent-ink); }
 .agent-ui .tag .lens-badge { font-size: 12px; margin-left: -2px; }
+
+.panel .warn { display: block; color: #b5452a; font-weight: 700; margin-top: 2px; }

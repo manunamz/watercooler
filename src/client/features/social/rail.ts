@@ -16,7 +16,8 @@ function ago(ms: number) {
   const h = Math.round(m / 60);
   return h < 24 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
-const count = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `${n}`);
+// (a number whatever the server sent, since it goes into the page as is)
+const count = (raw: number) => { const n = Number(raw) || 0; return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `${n}`; };
 
 export class FeedRail {
   onBringUp: (p: Post) => void;
@@ -47,6 +48,8 @@ export class FeedRail {
     this.el.innerHTML = `<header data-feed-fold role="button" tabindex="0" aria-expanded="true" title="Collapse or expand the feed"><span class="title"><span class="fold" aria-hidden="true">▾</span><b>📱 The feed</b></span><span class="badge" hidden></span><span class="status"></span><button data-feed-close aria-label="Hide the feed" title="Hide (F)">✕</button></header><div class="scroller"><div class="posts"></div></div>`;
     this.badge = this.el.querySelector<HTMLElement>('.badge')!;
     this.unseen = 0;
+    // images that won't load just go
+    this.el.addEventListener('error', (e) => { if ((e.target as Element).tagName === 'IMG') (e.target as Element).remove(); }, true);
     root.appendChild(this.el);
     this.list = this.el.querySelector<HTMLElement>('.posts')!;
     this.scroller = this.el.querySelector<HTMLElement>('.scroller')!;
@@ -127,13 +130,13 @@ export class FeedRail {
     const talker = this.talking.get(p.id);
     return `<article class="post${isNew ? ' new' : ''}${talker ? ' talked' : ''}" data-post="${esc(p.id)}" data-net="${p.network}">
       <header>
-        ${p.author.avatar ? `<img class="av" src="${img(p.author.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="av none">${net.icon}</span>`}
+        ${p.author.avatar ? `<img class="av" src="${img(p.author.avatar)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<span class="av none">${net.icon}</span>`}
         <span class="who"><b>${esc(p.author.name)}</b><span>${esc(p.author.handle)}</span></span>
         <span class="net" title="${net.name}">${net.icon}</span>
         <time>${ago(p.createdAt)}</time>
       </header>
       ${p.repostedBy ? `<div class="rt">↻ ${esc(p.repostedBy)} reposted</div>` : ''}
-      <div class="body"><p>${esc(p.text)}</p>${p.image ? `<img class="pic" src="${img(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</div>
+      <div class="body"><p>${esc(p.text)}</p>${p.image ? `<img class="pic" src="${img(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>
       <footer>
         ${p.network === 'breaking' ? `<span class="stats" title="${esc((p.outlets || []).join(', '))}">📰 ${(p.outlets || []).length} outlet${(p.outlets || []).length === 1 ? '' : 's'}</span>` : p.network === 'rss' ? '' : `<span class="stats">♥ ${count(p.likes)} · ↻ ${count(p.reposts)} · 💬 ${count(p.replies)}</span>`}
         <span class="spacer"></span>

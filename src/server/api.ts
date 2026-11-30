@@ -137,17 +137,20 @@ async function handleMeta(u: URL, res: ServerResponse) {
   send(res, 200, meta);
 }
 
+// pictures only: an SVG (or anything else) could run script from this page's own address
+const RASTER = /^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)\b/i;
+
 async function handleImg(u: URL, res: ServerResponse) {
   const key = u.href;
   let hit = imgCache.get(key);
   if (hit === undefined) {
     const r = await fetchWithTimeout(u, { headers: { 'user-agent': UA, accept: 'image/avif,image/webp,image/*,*/*;q=0.8', referer: u.origin + '/' } });
     const type = r.headers.get('content-type') || '';
-    if (!r.ok || !type.startsWith('image/')) return send(res, 502, { error: `upstream ${r.status} ${type}` });
+    if (!r.ok || !RASTER.test(type)) return send(res, 502, { error: `upstream ${r.status} ${type}` });
     hit = { type, body: await readCapped(r, MAX_IMG) };
     imgCache.set(key, hit, 24 * 3600_000);
   }
-  res.writeHead(200, { 'content-type': hit.type, 'cache-control': 'public, max-age=86400' });
+  res.writeHead(200, { 'content-type': hit.type, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" });
   res.end(hit.body);
 }
 
@@ -162,6 +165,8 @@ function readJson(req: IncomingMessage): Promise<unknown> {
 
 // Forwards an LLM request and streams the response straight back.
 async function handleLlm(req: IncomingMessage, res: ServerResponse) {
+  // JSON only: a page elsewhere can't send that to localhost without asking first
+  if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: 'expected JSON' });
   const { url, headers = {}, body, method = 'POST' } = await readJson(req) as { url?: unknown; headers?: Record<string, string>; body?: unknown; method?: string };
   const u = httpUrl(url);
   if (!u) return send(res, 400, { error: 'bad url' });
@@ -194,10 +199,27 @@ async function handleDemoData(name: string, res: ServerResponse) {
   send(res, 200, demoCache[name].body);
 }
 
+/**
+ * Only this page may use the API. Other sites can make a browser send requests to localhost (a link,
+ * a form, an <img>), and a site whose DNS points at 127.0.0.1 can even read the answers, so: the Host
+ * must be this machine (or the HOST it was started on), and a browser request must come from here.
+ */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', ...(process.env.HOST ? [process.env.HOST] : [])]);
+function fromThisPage(req: IncomingMessage): boolean {
+  const host = (req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
+  if (!LOCAL_HOSTS.has(host)) return false;
+  const site = req.headers['sec-fetch-site'];
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  const origin = req.headers.origin;
+  if (origin && origin !== 'null') { try { if (new URL(origin).host !== req.headers.host) return false; } catch { return false; } }
+  return true;
+}
+
 export function apiMiddleware() {
   return async (req: IncomingMessage, res: ServerResponse, next?: () => void) => {
     if (!req.url!.startsWith('/api/')) return next?.();
     const url = new URL(req.url!, 'http://local');
+    if (!fromThisPage(req)) return send(res, 403, { error: 'only the Watercooler page can use its API' });
     try {
       if (url.pathname === '/api/health') return send(res, 200, { ok: true });
       if (url.pathname === '/api/llm' && req.method === 'POST') return await handleLlm(req, res);

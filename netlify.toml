@@ -1,6 +1,6 @@
 # The hosted demo: a static build (VITE_DEMO=1) plus a scheduled function that puts the paper
-# together and an edge function that serves it. Set VITE_REPO_URL in the site's environment to
-# the GitHub repo so the "run it yourself" note links to it.
+# together and an edge function that serves it. VITE_REPO_URL is where the "run it yourself" note
+# links.
 
 [build]
   command = "VITE_DEMO=1 yarn build"
@@ -8,8 +8,19 @@
 
 [build.environment]
   NODE_VERSION = "22"
+  VITE_REPO_URL = "https://github.com/manunamz/watercooler"
 
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
   included_files = ["src/server/**", "src/shared/**"]
+
+# Security headers for every page. Scripts come only from this site, plus the speech runtime
+# (onnxruntime, from jsDelivr) the first time speech is turned on; models download from Hugging Face.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https:; img-src 'self' https: data: blob:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "camera=(), geolocation=(), microphone=(self)"
