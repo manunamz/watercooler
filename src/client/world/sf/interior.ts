@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { rb, rbc, type Rng, type Updater } from './kit';
 import type { Quality } from '../../../shared/types';
 import { buildBonsai } from '../props/bonsai';
+import { buildCorgi } from '../props/corgi';
 import { box, canvasTexture, cyl, place, rng, tint } from '../util';
 
 export const RW = 6, RZ0 = -4.2, RZ1 = 4.2, RH = 3.3; // room: x in [-RW, RW], z in [RZ0, RZ1], ceiling RH
@@ -496,25 +497,11 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
     for (const g of tg) { g.rotateX(0.07); g.rotateY(az + Math.PI); g.translate(x, 1.28, z); G.push(g); }
   }
 
-  // --- the corgi, asleep on its bed in the nook
-  const dog = new THREE.Group();
-  const fur = new THREE.MeshStandardMaterial({ color: 0xe0904a, roughness: 0.9 });
-  const white = new THREE.MeshStandardMaterial({ color: 0xfff6ea, roughness: 0.9 });
-  const bed = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.12, 10, 28), new THREE.MeshStandardMaterial({ color: 0x8ecae6, roughness: 1 }));
-  bed.rotation.x = Math.PI / 2; bed.position.y = 0.1; dog.add(bed);
-  const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 24), new THREE.MeshStandardMaterial({ color: 0xfff1c4, roughness: 1 })); cushion.position.y = 0.05; dog.add(cushion);
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.26, 6, 12), fur); torso.rotation.set(0, 0.6, Math.PI / 2); torso.position.set(0, 0.19, 0); torso.scale.set(1, 1, 0.9); dog.add(torso);
-  const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.2, 6, 10), white); belly.rotation.set(0, 0.6, Math.PI / 2); belly.position.set(0.02, 0.15, 0.04); dog.add(belly);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), fur); head.position.set(0.2, 0.18, 0.13); dog.add(head);
-  const snout = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), white); snout.scale.set(1.3, 0.8, 1); snout.position.set(0.27, 0.15, 0.18); dog.add(snout);
-  for (const s of [-1, 1]) { const ear = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.09, 8), fur); ear.position.set(0.18 + s * 0.04, 0.27, 0.1 + s * 0.05); ear.rotation.z = -s * 0.3; dog.add(ear); }
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 6), new THREE.MeshStandardMaterial({ color: 0x2b2d42 })); nose.position.set(0.33, 0.16, 0.2); dog.add(nose);
-  const tail = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), white); tail.position.set(-0.2, 0.2, -0.12); dog.add(tail);
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), new THREE.MeshStandardMaterial({ color: 0xc6e45a, roughness: 0.8 })); ball.position.set(0.55, 0.05, 0.3); dog.add(ball);
-  dog.position.set(-3.75, 0, 2.35); dog.rotation.y = 0.9;
-  dog.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.userData.noOutline = true; } });
-  group.add(dog);
-  updaters.push((dt, t) => { const b = 1 + Math.sin(t * 1.4) * 0.03; torso.scale.set(b, 1, 0.9 * b); head.position.y = 0.18 + Math.sin(t * 1.4) * 0.003; });
+  // --- the corgi, asleep on its bed in the nook (with its ball)
+  const corgi = buildCorgi(-3.75, 2.35, 0.35);
+  group.add(corgi.group);
+  updaters.push((_dt, t) => corgi.update(t));
+  S.push(tint(place(new THREE.SphereGeometry(0.05, 12, 10), -3.37, 0.05, 2.72), 0xc6e45a));
 
   // a few more plants round the room
   plant(S, r, 'snake', -2.6, -3.75, 0.9, 0, C.potAlt);
@@ -534,7 +521,9 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
   const fairyMat = new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffc870, emissiveIntensity: 1 });
   group.add(new THREE.Mesh(mergeSimple(fairy), fairyMat));
   // the corgi's water bowl and a chewed rope toy; a basket of throws by the reading chair
-  S.push(cyl(0.11, 0.09, 0.06, 0xef476f, -3.15, 0, 2.95, 16), cyl(0.085, 0.085, 0.005, 0x8ecae6, -3.15, 0.055, 2.95, 16));
+  // (an open bowl turned on a lathe, the water well below its rim so the two never fight)
+  const bowl = new THREE.LatheGeometry([[0, 0.004], [0.085, 0.004], [0.11, 0.055], [0.118, 0.066], [0.106, 0.068], [0.088, 0.018], [0, 0.018]].map(([r, y]) => new THREE.Vector2(r, y)), 24);
+  S.push(tint(place(bowl, -3.15, 0, 2.95), 0xef476f), tint(place(new THREE.CircleGeometry(0.1, 24), -3.15, 0.046, 2.95, -Math.PI / 2), 0x8ecae6));
   S.push(place(tint(new THREE.TorusGeometry(0.07, 0.022, 6, 12), 0xf4a261), -3.4, 0.022, 1.95, Math.PI / 2));
   S.push(cyl(0.24, 0.2, 0.36, 0xe0b487, -4.15, 0, 3.95, 16), place(tint(new THREE.TorusGeometry(0.17, 0.06, 6, 14), 0xbde0fe), -4.15, 0.38, 3.95, Math.PI / 2 + 0.3), place(tint(new THREE.TorusGeometry(0.15, 0.06, 6, 14), 0xf7c6c7), -4.12, 0.42, 3.92, Math.PI / 2 - 0.2));
   // everything that glows: lamp bulbs (one mesh)
