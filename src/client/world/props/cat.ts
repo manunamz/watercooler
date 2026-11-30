@@ -5,6 +5,7 @@
  * flicks, and now and then an ear twitches.
  */
 import * as THREE from 'three';
+import { sleepZs } from './zzz';
 
 export interface Cat { group: THREE.Group; update(t: number): void }
 
@@ -24,15 +25,38 @@ export function buildCat(x: number, z: number, ry = 0): Cat {
   };
   const ball = (r: number, seg = 18) => new THREE.SphereGeometry(r, seg, Math.round(seg * 0.75));
   // tabby stripes, painted on: bands across a sphere whose poles run nose to tail
-  const tabby = (() => {
-    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  // (u runs round the body, with its back at u = 0.5; v runs nose to tail)
+  const painted = (w: number, h: number, paint: (x: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d')!;
-    x.fillStyle = '#f2a04e'; x.fillRect(0, 0, 64, 128);
-    x.fillStyle = '#c8662a';
-    for (let y = 18; y < 116; y += 15) { x.beginPath(); x.ellipse(32, y, 40, 3.2, 0, 0, Math.PI * 2); x.fill(); }
+    x.fillStyle = '#f2a04e'; x.fillRect(0, 0, w, h);
+    paint(x);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
     return new THREE.MeshStandardMaterial({ map: t, roughness: 0.9 });
-  })();
+  };
+  const tabby = painted(128, 128, (x) => {
+    // a cream belly underneath, darker along the spine, and thin wavy stripes over the back
+    const g = x.createLinearGradient(0, 0, 128, 0);
+    g.addColorStop(0, '#fff1dc'); g.addColorStop(0.18, '#f2a04e'); g.addColorStop(0.5, '#e8893a'); g.addColorStop(0.82, '#f2a04e'); g.addColorStop(1, '#fff1dc');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    x.strokeStyle = '#c0592a'; x.lineCap = 'round';
+    for (let v = 16, i = 0; v < 118; v += 11 + (i % 3), i++) {
+      x.lineWidth = 2.6 + (i % 2) * 1.2;
+      x.beginPath();
+      for (let u = 26; u <= 102; u += 4) x.lineTo(u, v + Math.sin(u * 0.15 + i) * 2.4);
+      x.stroke();
+    }
+  });
+  // the head: stripes running back from the crown (the tabby "M")
+  const tabbyHead = painted(64, 64, (x) => {
+    x.strokeStyle = '#c0592a'; x.lineCap = 'round'; x.lineWidth = 2.2;
+    for (let u = 2; u < 64; u += 6) { x.beginPath(); x.moveTo(u, 0); x.lineTo(u + 1, 15); x.stroke(); }
+  });
+  // the tail: rings along it
+  const tabbyTail = painted(64, 16, (x) => {
+    x.fillStyle = '#c0592a';
+    for (let u = 4; u < 56; u += 10) x.fillRect(u, 0, 4, 16);
+  });
 
   // the bed: a plump ring and a sunken cushion
   add(g, new THREE.TorusGeometry(0.33, 0.09, 12, 32), mat(0x8ecae6, 1), [0, 0.09, 0], [1, 1, 0.9], [Math.PI / 2, 0, 0]);
@@ -51,7 +75,7 @@ export function buildCat(x: number, z: number, ry = 0): Cat {
   head.position.set(0.11, 0.12, 0.08);
   head.rotation.set(0.15, -0.6, -0.25);
   g.add(head);
-  add(head, ball(0.07), fur, [0, 0, 0], [1, 0.88, 1.05]);
+  add(head, ball(0.07), tabbyHead, [0, 0, 0], [1, 0.88, 1.05], [0, -Math.PI / 2, 0]);
   add(head, ball(0.035, 12), white, [0.05, -0.025, 0], [0.9, 0.75, 1.3]); // chin and muzzle
   add(head, ball(0.009, 8), pink, [0.07, -0.006, 0]); // nose
   for (const s of [-1, 1]) {
@@ -71,19 +95,21 @@ export function buildCat(x: number, z: number, ry = 0): Cat {
     ears.push(ear);
   }
 
-  // the tail wraps round the front to its nose, in segments so the tip can flick
-  const tail: THREE.Object3D[] = [];
-  const n = 9;
-  for (let i = 0; i < n; i++) {
-    const a = Math.PI * 1.05 + (i / (n - 1)) * Math.PI * 1.05; // from the rump, round the far side, to the face
-    const r = 0.185 - i * 0.003;
-    tail.push(add(g, ball(0.032 - i * 0.0012, 12), i % 2 ? stripe : fur, [Math.cos(a) * r - 0.02, 0.06, -Math.sin(a) * r], [1.25, 0.85, 1.25]));
-  }
-  // (the tip ends up just under the chin)
-  tail[n - 1].position.y = 0.065;
+  // the tail: one smooth curve from the rump, round the front of the body to its nose
+  const tail = new THREE.Group();
+  g.add(tail);
+  const pts = Array.from({ length: 9 }, (_, i) => {
+    const a = Math.PI * 1.02 + (i / 8) * Math.PI * 1.02;
+    const r = 0.17 - i * 0.002;
+    return new THREE.Vector3(Math.cos(a) * r - 0.02, 0.06 + Math.sin(i / 8 * Math.PI) * 0.01, Math.sin(a) * r);
+  });
+  const curve = new THREE.CatmullRomCurve3(pts);
+  add(tail, new THREE.TubeGeometry(curve, 40, 0.026, 10), tabbyTail, [0, 0, 0]);
+  add(tail, ball(0.026, 12), stripe, curve.getPoint(1).toArray() as [number, number, number]); // the dark tip
+  add(tail, ball(0.026, 12), fur, curve.getPoint(0).toArray() as [number, number, number]);
+  const zzz = sleepZs(g, { x: 0.12, y: 0.24, z: -0.02 });
 
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.userData.noOutline = true; } });
-  const tip = tail[n - 1], tipX = tip.position.x, tipZ = tip.position.z;
   const earRest = ears.map((e) => e.rotation.x);
   return {
     group: g,
@@ -91,9 +117,9 @@ export function buildCat(x: number, z: number, ry = 0): Cat {
       const b = Math.sin(t * 1.2);
       body.scale.set(1 + b * 0.02, 1 + b * 0.04, 1 + b * 0.02);
       head.position.y = 0.12 + b * 0.003;
-      // the tail tip flicks, slowly
-      const f = Math.sin(t * 0.7) * Math.max(0, Math.sin(t * 0.23));
-      tip.position.set(tipX + f * 0.012, 0.065 + Math.abs(f) * 0.01, tipZ + f * 0.01);
+      // the tail stirs, slowly, now and then
+      tail.rotation.y = Math.sin(t * 0.7) * Math.max(0, Math.sin(t * 0.23)) * 0.04;
+      zzz(t);
       // an ear twitches every few seconds
       const flick = Math.max(0, Math.sin(t * 0.9) - 0.97) * 12;
       ears[0].rotation.x = earRest[0] - flick * 0.4;

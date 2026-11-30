@@ -4,6 +4,7 @@
  * big ears, eyes shut and a red collar. It breathes, and now and then an ear twitches.
  */
 import * as THREE from 'three';
+import { sleepZs } from './zzz';
 
 export interface Corgi { group: THREE.Group; update(t: number): void }
 
@@ -38,6 +39,12 @@ export function buildCorgi(x: number, z: number, ry = 0): Corgi {
   add(body, ball(0.05), white, [0.12, 0.065, 0.06], [1.2, 0.9, 1.1]); // chest
   add(body, ball(0.055), fur, [-0.09, 0.06, 0.13], [1.2, 0.8, 0.8], [0, -0.4, 0]); // hind leg
   add(body, ball(0.028, 10), white, [-0.02, 0.025, 0.17], [1.4, 0.8, 1]); // hind foot
+  // the side you see from the room: a white underside along the flank, a tucked hind leg with a
+  // white sock, and the white ruff at its chest
+  add(body, ball(0.1), white, [0.02, 0.05, -0.05], [1.45, 0.5, 0.8], [0, 0.25, 0]);
+  add(body, ball(0.05), fur, [-0.11, 0.055, -0.1], [1.3, 0.75, 0.75], [0, 0.5, 0]);
+  add(body, ball(0.026, 10), white, [-0.035, 0.025, -0.13], [1.5, 0.75, 1]);
+  add(body, ball(0.055), white, [0.13, 0.08, -0.02], [1, 1.05, 1.1]);
 
   // front paws, side by side under the chin
   for (const dz of [0.02, 0.085]) add(g, new THREE.CapsuleGeometry(0.026, 0.09, 4, 10), white, [0.25, 0.095, dz], [1, 1, 1], [0, 0, Math.PI / 2]);
@@ -64,8 +71,8 @@ export function buildCorgi(x: number, z: number, ry = 0): Corgi {
     ear.position.set(-0.01, 0.06, s * 0.045);
     ear.rotation.set(s * 0.35, 0, -0.25);
     head.add(ear);
-    add(ear, new THREE.ConeGeometry(0.038, 0.1, 10), fur, [0, 0.045, 0]);
-    add(ear, new THREE.ConeGeometry(0.022, 0.065, 8), pink, [0.016, 0.035, 0], [1, 1, 0.5]);
+    add(ear, new THREE.ConeGeometry(0.036, 0.085, 12), fur, [0, 0.04, 0]);
+    add(ear, new THREE.ConeGeometry(0.021, 0.055, 10), pink, [0.016, 0.032, 0], [1, 1, 0.5]);
     ears.push(ear);
   }
   // red collar and a gold tag
@@ -73,11 +80,13 @@ export function buildCorgi(x: number, z: number, ry = 0): Corgi {
   add(g, new THREE.CylinderGeometry(0.014, 0.014, 0.004, 12), mat(0xffd166, 0.3), [0.14, 0.11, 0.075], [1, 1, 1], [Math.PI / 2, 0, 0.4]);
 
   g.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.userData.noOutline = true; } });
+  const zzz = sleepZs(g, { x: 0.24, y: 0.3, z: 0.02 });
   const earRest = ears.map((e) => e.rotation.x);
   return {
     group: g,
     update(t) {
       const b = Math.sin(t * 1.3);
+      zzz(t);
       body.scale.set(1 + b * 0.02, 1 + b * 0.035, 1 + b * 0.02);
       head.position.y = 0.185 + b * 0.003;
       // an ear flicks every few seconds
