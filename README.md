@@ -19,14 +19,14 @@ or, for a production build:
 yarn build && yarn start   # http://127.0.0.1:5333 (PORT / HOST override)
 ```
 
-Both run a small local server next to the game (`server/api.js`). Browsers can't read most RSS feeds, article pages or LLM APIs cross-origin, so the server fetches them for the page. It binds to localhost; don't expose it to a network.
+Both run a small local server next to the game (`src/server/api.ts`). Browsers can't read most RSS feeds, article pages or LLM APIs cross-origin, so the server fetches them for the page. It binds to localhost; don't expose it to a network.
 
 ## The online demo (Netlify)
 
 `netlify.toml` builds a demo version (`VITE_DEMO=1`): coworkers use scripted lines, and a note points people here to hook up their own models. There's no proxy on the public site:
 
-- `netlify/functions/refresh.mjs` runs every half hour (and after each deploy, through `deploy-succeeded.mjs`). It fetches only the built-in feed list, ranks it with the same code as the game (`server/pipeline.js`), fills in photos from the articles, gathers the social feed with adult and graphic posts filtered out, and stores the results in Netlify Blobs.
-- `netlify/edge-functions/data.js` serves them from the CDN as `/api/edition` and `/api/social`, plus `/api/img`, which serves only images that are in the current edition or feed.
+- `netlify/functions/refresh.ts` runs every half hour (and after each deploy, through `deploy-succeeded.ts`). It fetches only the built-in feed list, ranks it with the same code as the game (`src/server/pipeline.ts`), fills in photos from the articles, gathers the social feed with adult and graphic posts filtered out, and stores the results in Netlify Blobs.
+- `netlify/edge-functions/data.ts` serves them from the CDN as `/api/edition` and `/api/social`, plus `/api/img`, which serves only images that are in the current edition or feed.
 
 Set `VITE_REPO_URL` in the site's environment to the GitHub repo for the note's link. To try the demo build locally: `VITE_DEMO=1 yarn build && yarn start` (the local server makes the same `/api/edition` and `/api/social`).
 
@@ -48,7 +48,7 @@ Each coworker answers in three parts: how they feel (drives their face and body)
 
 **News.** The default, "what most Americans hear today", blends NPR, CBS, NBC, ABC, Fox News and the New York Times. It groups the same story across outlets and ranks by how many outlets are running it, with Google News' US top stories as a tiebreak. Presets cover Hacker News, a tech mix and world news. You can also add any RSS / Atom / JSON Feed URL (your feed reader, daily.dev's RSS, a blog, a subreddit's `.rss`) or import OPML. Photos come from the feeds, or from each article's `og:image`.
 
-**Front page order.** Ranking is pluggable (`src/news/rank.js`): a *clusterer* groups the same story across outlets, then a *ranker* scores each group. Built in: *Coverage* (the default: outlet count, Google News order, freshness), *Hot* (Hacker News' gravity), *Latest*, *Reddit hot*, *Lobsters hotness*, *Wilson score* (how sure we are most of your sources ran it), *Bayesian average*, *Trending* (Mastodon-style: distinct sources, halving every six hours) and *EdgeRank (for you)* (affinity × weight × decay, where affinity is the sections you bring up and open).
+**Front page order.** Ranking is pluggable (`src/shared/rank.ts`): a *clusterer* groups the same story across outlets, then a *ranker* scores each group. Built in: *Coverage* (the default: outlet count, Google News order, freshness), *Hot* (Hacker News' gravity), *Latest*, *Reddit hot*, *Lobsters hotness*, *Wilson score* (how sure we are most of your sources ran it), *Bayesian average*, *Trending* (Mastodon-style: distinct sources, halving every six hours) and *EdgeRank (for you)* (affinity × weight × decay, where affinity is the sections you bring up and open).
 
 **Write your own ranker.** Pick *Your own…* in Settings → News and write the body of `score(c, ctx, h)`: `c.items` is every outlet's version of a story, `ctx` has `now`, `sourceCount`, `affinity` and `sectionOf(c)`, and `h` has the helpers the built-ins use (`outlets`, `hoursOld`, `votes`, `comments`, `wilson`…). If it throws or returns something that isn't a number, the paper falls back to Coverage and says why. Or register one from a script or the console:
 
@@ -61,7 +61,7 @@ window.watercooler.news.registerRanker({
 
 then pick it in Settings (`registerClusterer({ id, name, cluster(items) })` works the same way for grouping).
 
-**Social feed.** Posts scroll down the right side (📱, or <kbd>F</kbd>), and coworkers sometimes bring one up, as can you (💬 Bring up). Out of the box it's Bluesky's Discover feed and what's trending on mastodon.social, with no login. Add your own Bluesky timeline (with an app password), one account's posts, your Mastodon home timeline (with a token), a hashtag, or any RSS / Atom feed read as posts (a YouTube channel, a blog). X, Facebook and Instagram have no API for reading a personal feed (X's is paid), so they aren't supported. Sources are in `src/social/sources.js`.
+**Social feed.** Posts scroll down the right side (📱, or <kbd>F</kbd>), and coworkers sometimes bring one up, as can you (💬 Bring up). Out of the box it's Bluesky's Discover feed and what's trending on mastodon.social, with no login. Add your own Bluesky timeline (with an app password), one account's posts, your Mastodon home timeline (with a token), a hashtag, or any RSS / Atom feed read as posts (a YouTube channel, a blog). X, Facebook and Instagram have no API for reading a personal feed (X's is paid), so they aren't supported. Sources are in `src/shared/social.ts`.
 
 **You & voice.** Whether *you* type or speak, and separately for each coworker whether they use text or speech:
 
@@ -91,7 +91,8 @@ Pakistan's military announced Sunday that it will send troops...
 
 ## Tests
 
-- `yarn test`: unit tests, no network or keys. They check the exact request every provider and model family is sent (current Claude models get no sampling parameters, low effort and room to think; OpenAI's reasoning models get `max_completion_tokens`; local servers no auth header), how replies, refusals and errors are read, and every news ranker.
+- `yarn typecheck`: TypeScript, strict, over the page, the server and the scripts and tests (`tsconfig.client.json`, `tsconfig.server.json`, `tsconfig.tools.json`). There's no linter besides it and the structure tests.
+- `yarn test`: unit tests (`node --import tsx --test`), no network or keys. They check the exact request every provider and model family is sent (current Claude models get no sampling parameters, low effort and room to think; OpenAI's reasoning models get `max_completion_tokens`; local servers no auth header), how replies, refusals and errors are read, and every news ranker. They also hold the code to its layout: no source file over 600 lines, every feature installed once, and the shared code free of three.js and the DOM (see [Code layout](docs/code-layout.md)).
 - `yarn test:live`: sends "Reply with exactly: ok" through each provider you have a key for (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`) and each local server that's running. Costs a few tokens.
 - `yarn check` (with `yarn dev` running): headless screenshots of every skin.
 
@@ -99,21 +100,21 @@ Claude Opus 5.5, Sonnet 5.5 and Fable 5.1 requests ask for server-side refusal f
 
 ## Layout
 
-- `src/game/`: the world (`world.js`), the cooler with its bubbles and visitors (`cooler.js`), procedural coworkers with expressive faces (`character.js`, `emotions.js`), and the three skins (`skins/office.js`, `skins/sf.js`)
-- `src/llm/`: providers, personas, demo lines, and the `director` that runs turn-taking, prompts, streaming, reactions and gaze
-- `src/social/`: Bluesky, Mastodon and feed-as-posts sources for the feed rail (`src/ui/feed-rail.js`)
-- `src/news/`: feed fetching and parsing (`feeds.js`), pluggable clustering and ranking (`rank.js`), and the markdown export
-- `src/speech/`: the Kokoro + Whisper worker, mic capture
-- `src/ui/`: HUD, bubbles, newspaper, settings
-- `server/api.js`: feed / page-meta / image / LLM proxy, shared by `vite` and `server.js`
-- `scripts/bake-sf.js`: bakes the SF skin's city from OpenStreetMap and elevation data into `public/sf/city.bin` (run once, cached in `tmp/`; the game never queries at runtime)
-- `scripts/check.js`: headless smoke test of every skin (`yarn dev`, then `yarn check`; `OLLAMA_MODEL=mistral SAY="…"` to run a real conversation); `scripts/speech-check.js` round-trips Kokoro → Whisper
+TypeScript throughout, laid out like [Agent Office](https://github.com/AgentSystemLabs/agent-office)'s: each feature is a folder of its own that plugs into a few registries, and `main.ts` is the list that installs them. [docs/code-layout.md](docs/code-layout.md) has the details, and where a new feature's pieces go.
+
+- `src/client/`: the game in the page. `main.ts` installs everything; `core/` is the context, the registries, the frame loop, the view and the rooms (the skins, on one list in `core/rooms.ts`); `input/` is the keyboard and pointer.
+- `src/client/features/`: the cooler (with its visitors and the front page on top), the coworkers (procedural beans with expressive faces, and their bubbles), the conversation (the director that runs turn-taking, prompts, streaming, voices and gaze), the newspaper, the news, the social feed rail, speech (the Kokoro + Whisper worker, mic capture), settings, the HUD, the title screen and clickable props.
+- `src/client/world/`: the rooms' scenery (`office/`, `sf/`), toon materials and three.js helpers.
+- `src/shared/`: what the page and the server both use, with no DOM: the settings and data types, feed parsing (`feeds.ts`), pluggable clustering and ranking (`rank.ts`), mentions, the markdown export, Bluesky / Mastodon / feed-as-posts sources (`social.ts`), the providers' requests, personas and emotions.
+- `src/server/`: the feed / page-meta / image / LLM proxy (`api.ts`, shared by `vite` and `server.ts`) and the news pipeline the demo runs (`pipeline.ts`).
+- `scripts/bake-sf.ts`: bakes the SF skin's city from OpenStreetMap and elevation data into `public/sf/city.bin` (run once with `node --import tsx scripts/bake-sf.ts`, cached in `tmp/`; the game never queries at runtime)
+- `scripts/check.ts`: headless smoke test of every skin (`yarn dev`, then `yarn check [url] [outdir]`; `OLLAMA_MODEL=mistral SAY="…"` to run a real conversation); `scripts/speech-check.ts` round-trips Kokoro → Whisper
 
 Sound is all synthesized, and all art is procedural. The one data asset is the SF skin's city, `public/sf/city.bin`.
 
 ## Credits
 
-- The SF skin's city (buildings, streets, parks, water, piers, trees, cable car tracks) is built from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/). The baked file `public/sf/city.bin` is a derived database and is likewise available under the ODbL; `scripts/bake-sf.js` regenerates it.
+- The SF skin's city (buildings, streets, parks, water, piers, trees, cable car tracks) is built from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/). The baked file `public/sf/city.bin` is a derived database and is likewise available under the ODbL; `scripts/bake-sf.ts` regenerates it.
 - Its terrain comes from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Tilezen), which here are USGS 3DEP elevation data (public domain), with NOAA bathymetry for the bay.
 
 The look (toon shading, ink outlines, the bean-shaped coworkers with their headsets and antenna lights, the cream-and-ink UI) follows [Agent Office](https://github.com/AgentSystemLabs/agent-office), used under its MIT license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -33,7 +33,7 @@ The data is available under the Open Database License (ODbL) 1.0,
 https://opendatacommons.org/licenses/odbl/1-0/. public/sf/city.bin is a Derivative
 Database of OpenStreetMap data (building footprints and heights, streets, parks,
 water, piers, trees and cable car tracks, projected and simplified by
-scripts/bake-sf.js) and is made available under the same license. The bake script
+scripts/bake-sf.ts) and is made available under the same license. The bake script
 is the means to reproduce it.
 
 Elevation in the same file comes from AWS Terrain Tiles (Tilezen / Mapzen),
