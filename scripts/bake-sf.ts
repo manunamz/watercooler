@@ -14,8 +14,8 @@
 // See src/client/world/sf/data.ts for the reader and the file layout.
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
+import { packCity } from './pack-sf';
 
 /** What we read of Overpass's JSON. */
 type OsmTags = Record<string, string | undefined>;
@@ -350,5 +350,5 @@ for (let i = 0; i < sections.length; i++) {
   const arr = sections[i][1];
   Buffer.from(arr.buffer, arr.byteOffset, arr.byteLength).copy(buf, hlen + header.sections[i].offset);
 }
-writeFileSync(OUT, buf);
-console.log(`wrote ${OUT}: ${(statSync(OUT).size / 1e6).toFixed(2)} MB (${(gzipSync(buf).length / 1e6).toFixed(2)} MB gzipped)`);
+writeFileSync(OUT, packCity(buf));
+console.log(`wrote ${OUT}: ${(statSync(OUT).size / 1e6).toFixed(2)} MB packed (${(buf.length / 1e6).toFixed(2)} MB unpacked)`);

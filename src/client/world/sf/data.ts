@@ -1,8 +1,11 @@
 // Reads public/sf/city.bin, the city baked from OpenStreetMap and AWS Terrain Tiles by
 // scripts/bake-sf.ts. Layout: 'SFC1', a u32 header length, a JSON header, then 4-byte-aligned typed
 // arrays (listed in header.sections). Coordinates are meters around our tower, x east and z south.
+// The file ships packed ('SFC2': deltas, deflated; see shared/citypack.ts) and is unpacked here.
 //
 // The data is © OpenStreetMap contributors, available under the ODbL (see THIRD_PARTY_NOTICES.md).
+
+import { delta } from '../../../shared/citypack';
 
 const TYPES = { Int16Array, Uint16Array, Uint8Array, Int32Array, Float32Array };
 type ArrayType = keyof typeof TYPES;
@@ -43,9 +46,26 @@ export function loadCityData(): Promise<CityData> {
     pending = fetch(url).then((r) => {
       if (!r.ok) throw new Error(`city.bin: HTTP ${r.status}`);
       return r.arrayBuffer();
-    }).then(parse).catch((e) => { pending = null; throw e; });
+    }).then(unpack).then(parse).catch((e) => { pending = null; throw e; });
   }
   return pending;
+}
+
+/** A packed file (SFC2, see shared/citypack.ts) inflated back to the plain layout parse() reads. */
+async function unpack(buf: ArrayBuffer): Promise<ArrayBuffer> {
+  if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'SFC2') return buf;
+  const hlen = new DataView(buf).getUint32(4, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, hlen - 8)).replace(/\0+$/, '')) as CityHeader & { delta: Record<string, number> };
+  const stream = new Blob([new Uint8Array(buf, hlen)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const body = new Uint8Array(await new Response(stream).arrayBuffer());
+  const out = new Uint8Array(hlen + body.length);
+  out.set(new Uint8Array(buf, 0, hlen)); out.set(body, hlen);
+  out.set([0x53, 0x46, 0x43, 0x31], 0); // now a plain SFC1
+  for (const s of header.sections) {
+    const stride = header.delta[s.name];
+    if (stride && s.type === 'Int16Array') delta(new Int16Array(out.buffer, hlen + s.offset, s.length), stride, true);
+  }
+  return out.buffer;
 }
 
 function parse(buf: ArrayBuffer): CityData {
