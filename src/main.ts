@@ -12,9 +12,11 @@ import { Hud } from './ui/hud.js';
 import { Newspaper } from './ui/newspaper.js';
 import { FeedRail } from './ui/feed-rail.js';
 import { loadSocial, postTopic } from './social/sources.js';
-import { SettingsPanel } from './ui/settings-panel.js';
+import { SettingsPanel, type SettingsChange, type TabId } from './ui/settings-panel.js';
+import type { AgentSpec, Article, Edition, Settings, SkinId } from './shared/types.js';
 
-const $ = (s) => document.querySelector(s);
+// the page's own elements, which index.html always has
+const $ = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const settings = loadSettings();
 const S = () => settings;
 const save = () => saveSettings(settings);
@@ -30,12 +32,12 @@ if (!webglOk()) {
 const audio = new Audio();
 audio.configure(settings.audio);
 const speech = new Speech(audio);
-const world = new World($('#scene'), { audio });
+const world = new World($<HTMLCanvasElement>('#scene'), { audio });
 world.setQuality(settings.quality);
 world.setSkin(settings.skin, { sfPhase: settings.sfPhase });
 world.setAgents(settings.agents);
 
-let edition = null;
+let edition: Edition | null = null;
 const hud = new Hud({
   root: $('#hud'), settings: S,
   onSend: (text) => director.playerSays(text),
@@ -52,7 +54,7 @@ bubbles.onTag = (c, stack) => director.addressAgent(c, stack);
 // news mentions in what's said link to the story in the paper
 bubbles.articles = () => edition?.articles || [];
 hud.articles = () => edition?.articles || [];
-const openStory = (id) => { if (!edition) return; noteInterest(edition.articles.find((a) => a.id === id)); director.pause(true); if (!paper.openStory(id)) paper.open(); };
+const openStory = (id: string) => { if (!edition) return; noteInterest(edition.articles.find((a) => a.id === id)); director.pause(true); if (!paper.openStory(id)) paper.open(); };
 bubbles.onStory = openStory;
 hud.onStory = openStory;
 hud.setMode(settings.playerMode);
@@ -88,10 +90,10 @@ async function refreshNews(force = false) {
     if (edition.errors?.length && force) hud.toast(`Some feeds didn’t load: ${edition.errors.slice(0, 3).join('; ')}`, 'error');
   } catch (e) {
     hud.setNewsStatus('No news yet');
-    setTitleStatus(`Couldn’t fetch the news: ${e.message}. You can still chat, or change sources in Settings → News.`, true);
-    hud.toast(`Couldn’t fetch the news: ${e.message}`, 'error');
+    setTitleStatus(`Couldn’t fetch the news: ${(e as Error).message}. You can still chat, or change sources in Settings → News.`, true);
+    hud.toast(`Couldn’t fetch the news: ${(e as Error).message}`, 'error');
     if (!edition) {
-      edition = { fetchedAt: Date.now(), sources: [], articles: [{ id: 'none', title: 'The news feed is down, so everyone’s talking about the weather', url: 'https://weather.gov', summary: 'Nobody could load the paper this morning.', source: 'The Office', section: 'U.S.', coverage: [] }] };
+      edition = { fetchedAt: Date.now(), sources: [], articles: [{ id: 'none', title: 'The news feed is down, so everyone’s talking about the weather', url: 'https://weather.gov', summary: 'Nobody could load the paper this morning.', image: '', source: 'The Office', section: 'U.S.', coverage: [] }] };
       director.setEdition(edition); paper.setEdition(edition); world.setArticles(edition.articles);
     }
   } finally { newsBusy = false; }
@@ -99,7 +101,7 @@ async function refreshNews(force = false) {
 setInterval(() => refreshNews(false), 5 * 60_000);
 
 /** Which sections you bring up and open: what the EdgeRank ranker means by affinity. */
-function noteInterest(article) {
+function noteInterest(article: Article | undefined) {
   if (!article?.section) return;
   const aff = (settings.news.affinity ||= {});
   aff[article.section] = Math.min(50, (aff[article.section] || 0) + 1);
@@ -119,7 +121,7 @@ rail.onClose = () => toggleFeed(false);
 rail.collapse(!!settings.social.collapsed);
 rail.onCollapse = (c) => { settings.social.collapsed = c; saveSettings(settings); };
 hud.onFeed = () => toggleFeed();
-let socialTimer = null;
+let socialTimer: ReturnType<typeof setTimeout> | undefined;
 async function refreshSocial() {
   const enabled = (settings.social.sources || []).filter((s) => s.enabled);
   if (!enabled.length) { rail.setPosts([]); director.setSocial([]); return; }
@@ -141,10 +143,10 @@ function openPaper() {
   director.pause(true);
   paper.open();
 }
-function openSettings(tab?) { director.pause(true); panel.open(tab); }
+function openSettings(tab?: TabId) { director.pause(true); panel.open(tab); }
 
-let newsTimer = null;
-function changed(kind, arg?) {
+let newsTimer: ReturnType<typeof setTimeout> | undefined;
+function changed(kind: SettingsChange, arg?: AgentSpec) {
   switch (kind) {
     case 'close': director.pause(false); hud.setDemoHint(usingDemo()); break;
     case 'agents':
@@ -171,20 +173,20 @@ function changed(kind, arg?) {
     case 'news': clearTimeout(newsTimer); newsTimer = setTimeout(() => refreshNews(true), 800); break;
     case 'social': clearTimeout(socialTimer); socialTimer = setTimeout(refreshSocial, 600); rail.show(settings.social.show !== false); break;
     case 'refresh-news': refreshNews(true); break;
-    case 'preview': preview(arg); break;
+    case 'preview': preview(arg!); break;
     case 'reset': save(); location.reload(); break;
   }
 }
 
-async function preview(agent) {
+async function preview(agent: AgentSpec) {
   audio.unlock();
   const line = `Hey, it’s ${agent.name}. Did you see the news this morning?`;
   if (settings.ttsEngine === 'kokoro' && speech.ttsReady) {
     try {
       const buf = await speech.synth(line, { voice: agent.voice, speed: agent.speed });
-      const src = audio.ctx.createBufferSource(); src.buffer = buf; src.connect(audio.voiceBus); src.start();
+      const src = audio.ctx!.createBufferSource(); src.buffer = buf; src.connect(audio.voiceBus); src.start();
       return;
-    } catch (e) { hud.toast(`Voice failed: ${e.message}`, 'error'); }
+    } catch (e) { hud.toast(`Voice failed: ${(e as Error).message}`, 'error'); }
   } else if (settings.ttsEngine === 'kokoro' && speech.status.tts !== 'loading') {
     hud.toast('Using a system voice. Download Kokoro in Settings → You & voice for natural voices.');
   }
@@ -192,7 +194,7 @@ async function preview(agent) {
 }
 
 // --- the player's voice ----------------------------------------------------------
-let listening = null;
+let listening: { stop(): void } | null = null;
 async function toggleListen() {
   audio.unlock();
   if (listening) { listening.stop(); return; }
@@ -211,7 +213,7 @@ async function toggleListen() {
     try {
       const text = await rec.done;
       if (text) { hud.setInterim(''); director.playerSays(text); }
-    } catch (e) { hud.toast(`Speech recognition: ${e.message}`, 'error'); }
+    } catch (e) { hud.toast(`Speech recognition: ${(e as Error).message}`, 'error'); }
     finally { listening = null; hud.setListening('idle'); }
     return;
   }
@@ -219,7 +221,7 @@ async function toggleListen() {
   listening = { stop: () => ctl.abort() };
   hud.setListening('listening');
   try {
-    const { audio: pcm, heard } = await record(audio.ctx, { signal: ctl.signal, onLevel: (l) => { hud.setListening('listening', l); director.playerTyping(); } });
+    const { audio: pcm, heard } = await record(audio.ctx!, { signal: ctl.signal, onLevel: (l) => { hud.setListening('listening', l); director.playerTyping(); } });
     listening = null;
     if (!heard || pcm.length < 16000 * 0.3) { hud.setListening('idle'); return; }
     hud.setListening('transcribing');
@@ -229,7 +231,7 @@ async function toggleListen() {
     else hud.toast('Didn’t catch that.');
   } catch (e) {
     listening = null; hud.setListening('idle');
-    hud.toast(e.name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser to talk.' : `Mic: ${e.message}`, 'error');
+    hud.toast((e as Error).name === 'NotAllowedError' ? 'Microphone access was blocked. Allow it in the browser to talk.' : `Mic: ${(e as Error).message}`, 'error');
   }
 }
 
@@ -267,7 +269,7 @@ window.addEventListener('keyup', (e) => {
 });
 
 // --- title screen ------------------------------------------------------------------
-function setTitleStatus(t, done?) { const el = $('#title .status'); if (el) { el.textContent = t; el.classList.toggle('done', !!done); } }
+function setTitleStatus(t: string, done?: boolean) { const el = document.querySelector('#title .status'); if (el) { el.textContent = t; el.classList.toggle('done', !!done); } }
 
 function renderTitle() {
   $('#title').innerHTML = `
@@ -284,17 +286,17 @@ function renderTitle() {
 }
 renderTitle();
 document.body.dataset.skin = settings.skin;
-$('#title').addEventListener('click', (e) => {
-  const t = e.target.closest('button');
+$('#title')!.addEventListener('click', (e) => {
+  const t = (e.target as Element).closest('button');
   if (!t) return;
-  if (t.dataset.skin) { settings.skin = t.dataset.skin; save(); changed('skin'); for (const b of $('#title').querySelectorAll('[data-skin]')) b.classList.toggle('on', b.dataset.skin === settings.skin); }
+  if (t.dataset.skin) { settings.skin = t.dataset.skin as SkinId; save(); changed('skin'); for (const b of $('#title').querySelectorAll<HTMLElement>('[data-skin]')) b.classList.toggle('on', b.dataset.skin === settings.skin); }
   if (t.hasAttribute('data-title-settings')) panel.open('agents');
   if (t.hasAttribute('data-start')) start();
 });
 
 function start() {
   audio.unlock();
-  audio.setAmbience(world.skin.ambience);
+  audio.setAmbience(world.skin!.ambience);
   $('#title').classList.add('gone');
   setTimeout(() => $('#title').remove(), 900);
   world.startGame();
@@ -306,9 +308,16 @@ function start() {
   if (edition) go(); else { const iv = setInterval(() => { if (edition) { clearInterval(iv); go(); } }, 300); }
 }
 
+declare global {
+  interface Window {
+    __watercooler?: { world: World; director: Director; speech: Speech; audio: Audio; settings: Settings };
+    watercooler?: { news: { registerRanker: typeof registerRanker; registerClusterer: typeof registerClusterer; rankers: typeof RANKERS; clusterers: typeof CLUSTERERS; refresh(): void } };
+  }
+}
+
 refreshNews(false);
 
 // handy from the devtools console (and used by scripts/check.ts)
-(window as any).__watercooler = { world, director, speech, audio, settings };
+window.__watercooler = { world, director, speech, audio, settings };
 // the public hook for your own news strategies (see the README): register, then pick it in Settings → News
-(window as any).watercooler = { news: { registerRanker, registerClusterer, rankers: RANKERS, clusterers: CLUSTERERS, refresh: () => refreshNews(true) } };
+window.watercooler = { news: { registerRanker, registerClusterer, rankers: RANKERS, clusterers: CLUSTERERS, refresh: () => refreshNews(true) } };

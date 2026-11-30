@@ -7,6 +7,11 @@ import { outlineSafe, toonify } from './toon.js';
 import { buildOffice } from './skins/office.js';
 import { buildSF } from './skins/sf.js';
 import { clamp, damp, disposeTree, hashString } from './util.js';
+import type { Audio, Ambience } from '../audio.js';
+import type { AgentSpec, Article, Quality, SfPhase, SkinId } from '../shared/types.js';
+import type { CupKind } from './character.js';
+import type { SurpriseKind } from './cooler.js';
+import type { Staffing } from './skins/sf/openplan.js';
 
 export const SKINS = {
   office: { name: 'Average office', blurb: 'Maple floors, a flickering light, a potluck sign-up.' },
@@ -14,46 +19,101 @@ export const SKINS = {
   fine: { name: 'This is fine', blurb: 'The office is on fire. Everyone is fine.' },
 };
 
+// OutlineEffect is typed as taking a scene, but any object it can traverse will do
+const outlineTarget = (o: THREE.Object3D) => o as THREE.Scene;
+
 // a little off-centre so the jug doesn't hide whoever stands across from you
 const PLAYER = new THREE.Vector3(-0.38, 1.64, 1.56);
 
-export class World {
-  declare agentRoot: any;
-  declare agentSpecs: any;
-  declare articles: any;
-  declare audio: any;
-  declare camera: any;
-  declare canvas: any;
-  declare characters: any;
-  declare clock: any;
-  declare cooler: any;
-  declare focus: any;
-  declare fovBase: any;
-  declare fovT: any;
-  declare frameHooks: any;
-  declare handlers: any;
-  declare hoverLink: any;
-  declare hovered: any;
-  declare lastInput: any;
-  declare mode: any;
-  declare mouse: any;
-  declare outline: any;
-  declare pitch: any;
-  declare pitchT: any;
-  declare pointer: any;
-  declare quality: any;
-  declare raycaster: any;
-  declare renderer: any;
-  declare scene: any;
-  declare skin: any;
-  declare skinId: any;
-  declare t: any;
-  declare titleBlend: any;
-  declare titleQuat: any;
-  declare yaw: any;
-  declare yawT: any;
+/** What a room's builder hands back: its scenery, and how the scene around the cooler is set for it. */
+export interface Skin {
+  group: THREE.Group;
+  /** Props that open a page when clicked. */
+  links: THREE.Object3D[];
+  fog: THREE.Fog | THREE.FogExp2 | null;
+  background: THREE.ColorRepresentation;
+  envIntensity: number;
+  exposure: number;
+  /** What the coworkers hold. */
+  cup: CupKind;
+  ambience: Ambience;
+  far?: number;
+  phase?: string;
+  /** Who's in on the floor around the lounge (the SF room): its staffing at the hour, and where the sleeper is. */
+  crowd?: Staffing & { hour: number; headcount: number; sleeperAt: { x: number; z: number } | null };
+  /** A line for the coworkers' prompt about where they are. */
+  flavor: string;
+  update(dt: number, t: number, camera?: THREE.Camera): void;
+}
 
-  constructor(canvas, { audio }) {
+/** A clickable prop's page (see props/bonsai.ts). */
+export interface PropLink {
+  url: string;
+  label: string;
+  hint?: string;
+}
+
+/** What the pointer is over. */
+export type Picked =
+  | { kind: 'newspaper' }
+  | { kind: 'agent'; character: Character }
+  | { kind: 'cooler' }
+  | { kind: 'link'; object: THREE.Object3D; link: PropLink };
+
+/** Where a point lands on the screen, in CSS pixels. */
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+  behind?: boolean;
+}
+
+interface WorldEvents {
+  newspaper: () => void;
+  agent: (c: Character, stack: boolean) => void;
+  hover: (p: Picked | null) => void;
+  surprise: (kind: SurpriseKind, label: string) => void;
+  cooler: () => void;
+}
+
+export class World {
+  canvas: HTMLCanvasElement;
+  audio: Audio;
+  renderer: THREE.WebGLRenderer;
+  outline: OutlineEffect;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  clock: THREE.Clock;
+  t: number;
+  quality: Quality;
+  characters: Character[];
+  agentRoot: THREE.Group;
+  yaw: number;
+  pitch: number;
+  yawT: number;
+  pitchT: number;
+  fovT: number;
+  fovBase = 58;
+  mode: 'title' | 'play';
+  titleBlend: number;
+  titleQuat?: THREE.Quaternion;
+  lastInput: number;
+  /** What the camera drifts toward: whoever's talking, when the player isn't looking around. */
+  focus: THREE.Vector3 | null;
+  raycaster: THREE.Raycaster;
+  pointer: THREE.Vector2;
+  mouse?: { x: number; y: number };
+  hovered: Character | THREE.Object3D | Picked['kind'] | null;
+  hoverLink?: THREE.Object3D | null;
+  handlers: Partial<WorldEvents>;
+  frameHooks: ((dt: number, t: number) => void)[];
+  skin?: Skin;
+  skinId?: SkinId;
+  cooler?: Cooler;
+  articles?: Article[];
+  agentSpecs?: AgentSpec[];
+
+  constructor(canvas: HTMLCanvasElement, { audio }: { audio: Audio }) {
     this.canvas = canvas;
     this.audio = audio;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -93,10 +153,10 @@ export class World {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
-  on(evt, fn) { this.handlers[evt] = fn; }
-  emit(evt, ...a) { this.handlers[evt]?.(...a); }
+  on<K extends keyof WorldEvents>(evt: K, fn: WorldEvents[K]) { this.handlers[evt] = fn; }
+  emit<K extends keyof WorldEvents>(evt: K, ...a: Parameters<WorldEvents[K]>) { (this.handlers[evt] as ((...args: Parameters<WorldEvents[K]>) => void) | undefined)?.(...a); }
 
-  setQuality(q) {
+  setQuality(q: Quality) {
     this.quality = q;
     const dpr = Math.min(window.devicePixelRatio || 1, q === 'high' ? 2 : q === 'medium' ? 1.5 : 1);
     this.renderer.setPixelRatio(dpr);
@@ -113,7 +173,7 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  setSkin(id, { sfPhase = 'live' } = {}) {
+  setSkin(id: SkinId, { sfPhase = 'live' }: { sfPhase?: SfPhase } = {}) {
     if (this.skin) { this.scene.remove(this.skin.group); disposeTree(this.skin.group); }
     if (this.cooler) { this.scene.remove(this.cooler.group); disposeTree(this.cooler.group); }
     this.skinId = id;
@@ -136,19 +196,19 @@ export class World {
     this.audio.setAmbience(this.skin.ambience);
   }
 
-  setArticles(articles) { this.articles = articles; this.cooler?.setArticles(articles); }
+  setArticles(articles: Article[]) { this.articles = articles; this.cooler?.setArticles(articles); }
 
-  setAgents(specs) {
+  setAgents(specs: AgentSpec[]) {
     this.agentSpecs = specs;
     for (const c of this.characters) { this.agentRoot.remove(c.root); disposeTree(c.root); }
     const n = specs.length;
     const step = Math.min(62, 250 / Math.max(1, n));
     // the jug hides whoever stands straight across from you, so turn the circle to leave that spot open
     const hidden = Math.atan2(-PLAYER.x, -PLAYER.z) * 180 / Math.PI + 360;
-    const gap = (shift) => Math.min(...specs.map((_, i) => { const d = Math.abs(((180 + (i - (n - 1) / 2) * step + shift - hidden) % 360 + 540) % 360 - 180); return d; }));
+    const gap = (shift: number) => Math.min(...specs.map((_, i) => { const d = Math.abs(((180 + (i - (n - 1) / 2) * step + shift - hidden) % 360 + 540) % 360 - 180); return d; }));
     let shift = 0;
     for (let k = -step / 2; k <= step / 2; k += 1) if (gap(k) > gap(shift) + 0.5 || (Math.abs(gap(k) - gap(shift)) <= 0.5 && Math.abs(k) < Math.abs(shift))) shift = k;
-    const taken = [];
+    const taken: string[] = [];
     this.characters = specs.map((spec, i) => {
       const look = randomLook(spec.lookSeed ?? hashString(spec.id || spec.name), spec.look);
       // no two beans the same color, unless the player picked it
@@ -173,7 +233,7 @@ export class World {
 
   startGame() { this.mode = 'play'; }
 
-  lookAtPoint(p, strength = 1) {
+  lookAtPoint(p: THREE.Vector3, strength = 1) {
     // turn the player's view toward a world point (used when someone speaks)
     const d = new THREE.Vector3().subVectors(p, PLAYER);
     const yaw = Math.atan2(-d.x, -d.z);
@@ -184,7 +244,7 @@ export class World {
 
   bindInput() {
     const el = this.canvas;
-    let drag = null;
+    let drag: { x: number; y: number; moved: number; id: number } | null = null;
     el.addEventListener('pointerdown', (e) => {
       drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
       el.setPointerCapture(e.pointerId);
@@ -225,14 +285,14 @@ export class World {
     });
   }
 
-  pick() {
+  pick(): Picked | null {
     if (this.pointer.x < -2 || !this.cooler) return null;
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const targets = [this.cooler.group, this.agentRoot, ...(this.skin?.links || [])];
     const hits = this.raycaster.intersectObjects(targets, true);
     for (const h of hits) {
       if (h.distance > 6) break;
-      let o = h.object;
+      let o: THREE.Object3D | null = h.object;
       while (o) {
         if (o.name === 'newspaper') return { kind: 'newspaper' };
         if (o.userData.character) return { kind: 'agent', character: o.userData.character };
@@ -244,7 +304,7 @@ export class World {
     return null;
   }
 
-  click(e) {
+  click(e?: PointerEvent) {
     if (this.mode !== 'play') return;
     const p = this.pick();
     if (!p) return;
@@ -253,13 +313,13 @@ export class World {
     else if (p.kind === 'link') window.open(p.link.url, '_blank', 'noopener,noreferrer');
     else if (p.kind === 'cooler') {
       this.audio.pour();
-      this.cooler.glug(1.2);
+      this.cooler?.glug(1.2);
       this.emit('cooler');
-      if (Math.random() < 0.22) setTimeout(() => this.cooler.triggerSurprise(), 900);
+      if (Math.random() < 0.22) setTimeout(() => this.cooler?.triggerSurprise(), 900);
     }
   }
 
-  project(v, out: any = { x: 0, y: 0, visible: false }) {
+  project(v: THREE.Vector3, out: ScreenPoint = { x: 0, y: 0, visible: false }) {
     const p = v.clone().project(this.camera);
     out.visible = p.z < 1 && p.z > -1;
     out.x = (p.x * 0.5 + 0.5) * window.innerWidth;
@@ -308,14 +368,14 @@ export class World {
 
     this.skin?.update(dt, t, this.camera);
     this.cooler?.update(dt, this.camera.position);
-    for (const c of this.characters) c.update(dt, this);
+    for (const c of this.characters) c.update(dt);
     for (const h of this.frameHooks) h(dt, t);
     this.renderer.render(this.scene, this.camera);
     if (this.quality !== 'low') {
-      this.outline.renderOutline(this.agentRoot, this.camera);
-      if (this.cooler) this.outline.renderOutline(this.cooler.group, this.camera);
+      this.outline.renderOutline(outlineTarget(this.agentRoot), this.camera);
+      if (this.cooler) this.outline.renderOutline(outlineTarget(this.cooler.group), this.camera);
       // a clickable prop gets an ink outline while you point at it
-      if (this.hoverLink) this.outline.renderOutline(this.hoverLink, this.camera);
+      if (this.hoverLink) this.outline.renderOutline(outlineTarget(this.hoverLink), this.camera);
     }
   }
 }

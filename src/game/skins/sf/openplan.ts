@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { BEAN_COLORS } from '../../character.js';
 import { box, canvasTexture, cyl, merged, place, rng, tint, vc } from '../../util.js';
-import { instanced, mergeGeos } from './kit.js';
+import { instanced, mergeGeos, type Inst, type Rng, type Updater } from './kit.js';
+import type { Quality } from '../../../shared/types.js';
 import { RH } from './interior.js';
 
 // the floor plate (room space; the lounge is the corner x -6..6, z -4.2..4.2)
@@ -18,12 +19,12 @@ export const PLATE = { x0: -6, x1: 30, z0: -4.2, z1: 26 };
 const LOUNGE = { x0: -6, x1: 6, z0: -4.2, z1: 4.2 };
 const INK = 0x2b2d42;
 // plain boxes (same arguments as kit's rounded rb): a hundred and more desks add up
-const bx = (w, h, d, _r, color, x = 0, y = 0, z = 0, ry = 0) => box(w, h, d, color, x, y, z, ry);
+const bx = (w: number, h: number, d: number, _r: number, color: THREE.ColorRepresentation, x = 0, y = 0, z = 0, ry = 0) => box(w, h, d, color, x, y, z, ry);
 const FABRIC = [0xbde0fe, 0xffd6a5, 0xcaffbf, 0xffc6ff, 0xa8dadc, 0xf1c0e8];
 
 // pods of four desks: [x, z]
 function podCenters() {
-  const pods = [];
+  const pods: [number, number][] = [];
   for (const x of [8.9, 13.5, 18.1, 22.7, 27.3]) for (const z of [-1.4, 3.6]) pods.push([x, z]);
   for (const x of [-3.4, 1.2, 5.8, 10.4]) for (const z of [8.4, 12.6]) pods.push([x, z]);
   for (const x of [23.6, 27.6]) for (const z of [8.4, 12.6]) pods.push([x, z]);
@@ -42,7 +43,7 @@ function carpetTex() {
     for (let i = 0; i < 1600; i++) g.fillRect(Math.random() * w, Math.random() * w, 1, 1);
   }, { repeat: [(PLATE.x1 - PLATE.x0) / 4, (PLATE.z1 - PLATE.z0) / 4] });
 }
-function signTex(text, bg, fg) {
+function signTex(text: string, bg: string, fg: string) {
   return canvasTexture(512, 128, (g, w, h) => {
     g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, w, h, 36); g.fill();
     g.fillStyle = fg; g.font = 'bold 64px "Avenir Next", "Helvetica Neue", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -61,11 +62,17 @@ function boardTex() {
   });
 }
 
+/** A desk chair or meeting-room seat a background coworker can sit in, facing `face`. */
+interface Seat { x: number; z: number; face: number; meeting?: boolean }
+
+/** Who's in at an hour: how full the floor is, and whether the huddle, the meeting and the sleeper are on. */
+export interface Staffing { share: number; huddle: boolean; meeting: boolean; walkers: number; overtime: number; sleeper: boolean; label: string }
+
 /**
  * How full the floor is at `hour` (0–24): a full house nine to five, thinning either side, a couple
  * of people working late at night, and in the small hours one of them asleep on a cot by their desk.
  */
-export function staffing(hour) {
+export function staffing(hour: number): Staffing {
   const h = ((hour % 24) + 24) % 24;
   if (h >= 9 && h < 17) return { share: 0.95, huddle: true, meeting: true, walkers: 3, overtime: 0, sleeper: false, label: 'busy' };
   if ((h >= 8 && h < 9) || (h >= 17 && h < 18.5)) return { share: 0.5, huddle: false, meeting: h < 9, walkers: 2, overtime: 0, sleeper: false, label: 'filling up or heading home' };
@@ -74,12 +81,12 @@ export function staffing(hour) {
   return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: false, label: 'nearly empty' };
 }
 
-export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hour?: number } = {}) {
+export function buildOpenPlan(group: THREE.Group, updaters: Updater[], quality: Quality, r0: Rng, { hour = 13 }: { hour?: number } = {}) {
   const shift = staffing(hour);
   const r = rng(4040);
   void r0;
   const low = quality === 'low';
-  const S = [], G = [], screens = [], panels = [];
+  const S: THREE.BufferGeometry[] = [], G: THREE.BufferGeometry[] = [], screens: THREE.BufferGeometry[] = [], panels: THREE.BufferGeometry[] = [];
 
   // --- floor, ceiling, glass ----------------------------------------------------------------------
   const carpet = new THREE.MeshStandardMaterial({ map: carpetTex(), roughness: 1 });
@@ -127,8 +134,8 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
     S.push(bx(1.3, 2.3, 0.06, 0.03, 0xc8ccd0, x, 0, z), bx(0.04, 2.3, 0.07, 0.01, INK, x, 0, z));
     S.push(bx(1.6, 0.12, 0.08, 0.03, 0xe9c46a, x, 2.42, z));
   }
-  const signs = [];
-  const sign = (text, bg, fg, x, y, z, ry, w = 1.6) => {
+  const signs: THREE.Mesh[] = [];
+  const sign = (text: string, bg: string, fg: string, x: number, y: number, z: number, ry: number, w = 1.6) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshStandardMaterial({ map: signTex(text, bg, fg), roughness: 1 }));
     m.position.set(x, y, z); m.rotation.y = ry; group.add(m); signs.push(m);
   };
@@ -152,7 +159,7 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
   }
 
   // --- pods of desks with low fabric partitions, monitors and chairs ----------------------------
-  const seats = [];
+  const seats: Seat[] = [];
   for (const [px, pz] of podCenters()) {
     const fab = r.pick(FABRIC);
     // a zone rug under each pair of pods
@@ -210,7 +217,7 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
     S.push(bx(0.8, 0.9, 0.6, 0.06, 0xe8e4dc, x, 0, z), bx(0.7, 0.14, 0.5, 0.04, 0x3d405b, x, 0.9, z), bx(0.5, 0.02, 0.36, 0.01, 0xffffff, x, 1.04, z));
   }
   // plants along the glass and by the core
-  const plant = (x, z, s) => {
+  const plant = (x: number, z: number, s: number) => {
     S.push(cyl(0.26 * s, 0.2 * s, 0.5 * s, r.pick([0xe76f51, 0xf2e8dc, 0x8ecae6]), x, 0, z, 14));
     for (let k = 0; k < 9; k++) { const a = r() * 6.28, d = r.range(0.05, 0.3) * s; S.push(place(tint(new THREE.SphereGeometry(0.22 * s, 7, 5), r.pick([0x5fb760, 0x3f8f45, 0x6fae5a])), x + Math.cos(a) * d, (0.6 + r() * 0.7) * s, z + Math.sin(a) * d, 0, a, 0, 1, 0.6, 1.3)); }
   };
@@ -229,9 +236,8 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
   // how many are in follows the hour: the whole floor nine to five, a few overtimers at night
   const full = low ? 36 : quality === 'high' ? 120 : 90;
   const want = shift.share ? Math.round(full * shift.share) : shift.overtime;
-  (r as any).shuffle?.(seats);
-  const sitters = [];
-  const order = seats.map((s, i) => [s, r()]).sort((a, b) => a[1] - b[1]).map(([s]) => s);
+  const sitters: (Seat & { col: string; ph: number; rate: number })[] = [];
+  const order = seats.map((s): [Seat, number] => [s, r()]).sort((a, b) => a[1] - b[1]).map(([s]) => s);
   for (const s of order) {
     if (sitters.length >= want) break;
     if (s.meeting && !shift.meeting) continue;
@@ -242,7 +248,7 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
   if (sleeper) {
     const side = Math.sin(sleeper.face) || 1, cx = sleeper.x + 0.95, cz = sleeper.z;
     S.push(bx(0.62, 0.05, 1.7, 0.02, 0x3d405b, cx, 0.22, cz), bx(0.56, 0.08, 1.62, 0.04, 0x8ecae6, cx, 0.27, cz), bx(0.34, 0.07, 0.24, 0.03, 0xfffaf0, cx, 0.35, cz - 0.62));
-    for (const [dx, dz] of [[-0.27, -0.78], [0.27, -0.78], [-0.27, 0.78], [0.27, 0.78]]) S.push(cyl(0.015, 0.015, 0.22, 0x3d405b, cx + dx, 0, cz + dz, 4));
+    for (const [dx, dz] of [[-0.27, -0.78], [0.27, -0.78], [-0.27, 0.78], [0.27, 0.78]] as [number, number][]) S.push(cyl(0.015, 0.015, 0.22, 0x3d405b, cx + dx, 0, cz + dz, 4));
     S.push(bx(0.6, 0.06, 0.95, 0.03, r.pick([0xef476f, 0xffd166, 0xb388eb]), cx, 0.36, cz + 0.22));
     void side;
     const zz = new THREE.Sprite(new THREE.SpriteMaterial({ map: zzzTexture(), transparent: true, depthWrite: false }));
@@ -251,25 +257,25 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
     group.add(zz);
     updaters.push((dt, t) => { const k = (t * 0.35) % 1; zz.position.y = 0.75 + k * 0.45; zz.material.opacity = Math.sin(k * Math.PI); });
   }
-  const standers = [];
+  const standers: { x: number; z: number; face: number; col: string; ph: number }[] = [];
   for (let i = 0; i < (shift.huddle ? 4 : 0); i++) { const a = i / 4 * Math.PI * 2 + 0.4; standers.push({ x: huddle.x + Math.cos(a) * 0.95, z: huddle.z + Math.sin(a) * 0.95, face: Math.atan2(-Math.cos(a), -Math.sin(a)), col: r.pick(BEAN_COLORS), ph: r() * 10 }); }
   // walkers: round the core, to the printer, to the kitchen and back
-  const loops = [
+  const loops = ([
     [[12.4, 6.0], [21.8, 6.0], [21.8, 17.6], [12.4, 17.6]],
     [[3.0, 6.0], [12.4, 6.0], [12.4, 17.6], [16.2, 17.6]],
     [[8.0, 0.9], [26.0, 0.9], [26.0, 6.2], [8.0, 6.2]],
-  ].slice(0, Math.min(shift.walkers, low ? 1 : 3)).map((pts) => {
+  ] as [number, number][][]).slice(0, Math.min(shift.walkers, low ? 1 : 3)).map((pts) => {
     const lens = [0];
     for (let k = 1; k <= pts.length; k++) { const a = pts[k - 1], b = pts[k % pts.length]; lens.push(lens[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
-    return { pts, lens, len: lens.at(-1), col: r.pick(BEAN_COLORS), ph: r() * 60, sp: r.range(0.9, 1.2) };
+    return { pts, lens, len: lens.at(-1)!, col: r.pick(BEAN_COLORS), ph: r() * 60, sp: r.range(0.9, 1.2) };
   });
   const N = sitters.length + standers.length + loops.length + (sleeper ? 1 : 0);
   const beanMat = vc({ roughness: 0.6 });
-  const beans = instanced(beanGeo, beanMat, Array.from({ length: N }, (_, i) => [0, 0, 0, 0, 1, 1, 1, (sitters[i] || standers[i - sitters.length] || loops[i - sitters.length - standers.length] || { col: 0xffd166 }).col]));
+  const beans = instanced(beanGeo, beanMat, Array.from({ length: N }, (_, i): Inst => [0, 0, 0, 0, 1, 1, 1, (sitters[i] || standers[i - sitters.length] || loops[i - sitters.length - standers.length] || { col: 0xffd166 }).col]));
   beans.castShadow = false;
   group.add(beans);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), s = new THREE.Vector3();
-  const set = (i, x, y, z, ry, sx = 1, sy = 1, tilt = 0) => { m.compose(p.set(x, y, z), q.setFromEuler(e.set(tilt, ry, 0)), s.set(sx, sy, sx)); beans.setMatrixAt(i, m); };
+  const set = (i: number, x: number, y: number, z: number, ry: number, sx = 1, sy = 1, tilt = 0) => { m.compose(p.set(x, y, z), q.setFromEuler(e.set(tilt, ry, 0)), s.set(sx, sy, sx)); beans.setMatrixAt(i, m); };
   let acc = 0;
   updaters.push((dt, t) => {
     // the crowd only needs a few updates a second
@@ -314,7 +320,7 @@ export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 }: { hou
 function zzzTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
-  const g = c.getContext('2d');
+  const g = c.getContext('2d')!;
   g.font = '900 44px Nunito, ui-rounded, sans-serif';
   g.lineWidth = 6; g.strokeStyle = '#2b2d42'; g.fillStyle = '#fffaf3';
   for (const [t, x, y, sz] of [['z', 20, 110, 30], ['Z', 52, 78, 44], ['z', 92, 46, 30]] as [string, number, number, number][]) { g.font = `900 ${sz}px Nunito, ui-rounded, sans-serif`; g.strokeText(t, x, y); g.fillText(t, x, y); }

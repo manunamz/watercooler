@@ -5,9 +5,11 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { canvasTexture, clamp, lerp, rng, smoothstep, wrapText } from './util.js';
 import { toToon } from './toon.js';
+import type { Audio } from '../audio.js';
+import type { Article, SkinId } from '../shared/types.js';
 
 // toon-shaded everywhere except the glass, water and bubbles
-const std = (o) => toToon(new THREE.MeshStandardMaterial(o));
+const std = (o: THREE.MeshStandardMaterialParameters) => toToon(new THREE.MeshStandardMaterial(o));
 
 const BASE_H = 0.95;
 const JUG_TOP = 1.475;
@@ -15,7 +17,7 @@ const WATER_LEVEL = 1.34;
 const JUG_R = 0.135;
 
 // Jug radius as a function of height (it sits upside-down, neck in the collar).
-function jugRadius(y) {
+function jugRadius(y: number) {
   if (y < 0.99) return 0.032;
   if (y < 1.09) return lerp(0.032, JUG_R, smoothstep(0.99, 1.09, y));
   if (y < 1.40) {
@@ -33,6 +35,23 @@ function latheProfile(scale = 1, maxY = JUG_TOP, closeTop = true) {
   return pts;
 }
 
+/** What can turn up in the jug, and how each is drawn. */
+export interface SurpriseSpec {
+  label: string;
+  body: number;
+  fin?: number;
+  belly?: number;
+  beak?: number;
+  spots?: number;
+  stripes?: boolean;
+  puffer?: boolean;
+  duck?: boolean;
+  sealion?: boolean;
+  whiskers?: boolean;
+  sleepy?: boolean;
+  flame?: boolean;
+}
+
 export const SURPRISES = {
   goldfish: { label: 'a goldfish', body: 0xff8a1f, fin: 0xffb35c, belly: 0xffd29a },
   clownfish: { label: 'a clownfish', body: 0xff6a12, fin: 0xff6a12, belly: 0xff8c3a, stripes: true },
@@ -41,11 +60,16 @@ export const SURPRISES = {
   sealion: { label: 'a very small sea lion', sealion: true, body: 0x6a5240, belly: 0x8a6e56 },
   catfish: { label: 'a sooty catfish', body: 0x2e2a28, fin: 0x3a3430, belly: 0x6a5e54, spots: 0xff8a2a, whiskers: true, sleepy: true },
   fireduck: { label: 'a rubber duck whose tail is on fire', duck: true, body: 0x3a3532, beak: 0xc8923a, flame: true },
-};
+} satisfies Record<string, SurpriseSpec>;
 
-function fishMesh(spec) {
+export type SurpriseKind = keyof typeof SURPRISES;
+
+/** The lead story's photo, once it's loading, for the paper's front page. */
+const leadImages = new WeakMap<Article, HTMLImageElement>();
+
+function fishMesh(spec: SurpriseSpec) {
   const g = new THREE.Group();
-  const mat = (c, extra = {}) => std({ color: c, roughness: 0.45, ...extra });
+  const mat = (c: THREE.ColorRepresentation | undefined, extra: THREE.MeshStandardMaterialParameters = {}) => std({ color: c, roughness: 0.45, ...extra });
   if (spec.duck) {
     const body = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), mat(spec.body, { roughness: 0.3 }));
     body.scale.set(1.25, 0.85, 1);
@@ -85,7 +109,7 @@ function fishMesh(spec) {
     tail.scale.set(0.5, 0.2, 1.4); tail.position.set(-0.045, 0, 0); tail.name = 'tail'; g.add(tail);
     return g;
   }
-  let bodyMap = null;
+  let bodyMap: THREE.CanvasTexture | null = null;
   if (spec.stripes || spec.spots) {
     bodyMap = canvasTexture(256, 128, (c, w, h) => {
       c.fillStyle = `#${new THREE.Color(spec.body).getHexString()}`; c.fillRect(0, 0, w, h);
@@ -145,7 +169,7 @@ function fishMesh(spec) {
   return g;
 }
 
-function paperTexture(articles, skin) {
+function paperTexture(articles: Article[], skin: SkinId) {
   return canvasTexture(1024, 720, (g, w, h) => {
     g.fillStyle = skin === 'fine' ? '#efdcb8' : '#f3eee2'; g.fillRect(0, 0, w, h);
     if (skin === 'fine') {
@@ -165,7 +189,7 @@ function paperTexture(articles, skin) {
     g.textAlign = 'left';
     g.font = '800 52px "Playfair Display", Georgia, serif';
     let y = wrapText(g, lead ? lead.title : 'Fetching today’s news…', 48, 210, w - 96, 56, 3);
-    const img = lead?._img;
+    const img = lead && leadImages.get(lead);
     const colTop = y + 8;
     if (img && img.complete && img.naturalWidth) {
       const iw = 540, ih = Math.min(320, iw * img.naturalHeight / img.naturalWidth);
@@ -187,28 +211,49 @@ function paperTexture(articles, skin) {
   });
 }
 
-export class Cooler {
-  declare audio: any;
-  declare bubbleMesh: any;
-  declare bubbles: any;
-  declare group: any;
-  declare nextGlug: any;
-  declare nextSurprise: any;
-  declare onSurprise: any;
-  declare paper: any;
-  declare paperHover: any;
-  declare paperHoverTarget: any;
-  declare paperMat: any;
-  declare skin: any;
-  declare slices: any;
-  declare surprise: any;
-  declare t: any;
-  declare water: any;
-  declare waterPivot: any;
-  declare wobble: any;
-  declare wobbleV: any;
+interface Bubble {
+  x: number;
+  z: number;
+  y: number;
+  vy: number;
+  r: number;
+  ph: number;
+  delay: number;
+}
 
-  constructor({ skin = 'office', audio }) {
+/** A visitor in the jug, for as long as its visit lasts. */
+interface Surprise {
+  kind: SurpriseKind;
+  spec: SurpriseSpec;
+  mesh: THREE.Group;
+  t: number;
+  dur: number;
+  dir: number;
+  puffed?: boolean;
+}
+
+export class Cooler {
+  audio?: Audio;
+  group: THREE.Group;
+  skin: SkinId;
+  bubbles: Bubble[];
+  surprise: Surprise | null;
+  onSurprise: ((kind: SurpriseKind, label: string) => void) | null;
+  wobble: number;
+  wobbleV: number;
+  t: number;
+  nextGlug: number;
+  nextSurprise: number;
+  water!: THREE.Mesh;
+  waterPivot!: THREE.Group;
+  slices?: THREE.Mesh[];
+  bubbleMesh!: THREE.InstancedMesh;
+  paperMat!: THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
+  paper!: THREE.Mesh;
+  paperHover!: number;
+  paperHoverTarget?: number;
+
+  constructor({ skin = 'office', audio }: { skin?: SkinId; audio?: Audio }) {
     this.audio = audio;
     this.group = new THREE.Group();
     this.skin = skin;
@@ -355,7 +400,7 @@ export class Cooler {
     this.paperHover = 0;
   }
 
-  setArticles(articles) {
+  setArticles(articles: Article[]) {
     const draw = () => {
       const old = this.paperMat.map;
       this.paperMat.map = paperTexture(articles, this.skin);
@@ -368,7 +413,7 @@ export class Cooler {
       img.crossOrigin = 'anonymous';
       img.onload = draw; img.onerror = draw;
       img.src = lead.imageProxy || lead.image;
-      lead._img = img;
+      leadImages.set(lead, img);
     }
     draw();
     // fonts may arrive after the first paint
@@ -387,11 +432,11 @@ export class Cooler {
     this.audio?.glug(strength);
   }
 
-  triggerSurprise(kind?) {
+  triggerSurprise(kind?: SurpriseKind) {
     if (this.surprise) return;
-    const pool = this.skin === 'fine' ? ['catfish', 'fireduck', 'goldfish', 'duck'] : this.skin === 'sf' ? ['sealion', 'goldfish', 'clownfish', 'pufferfish', 'duck'] : ['goldfish', 'clownfish', 'pufferfish', 'duck'];
+    const pool: SurpriseKind[] = this.skin === 'fine' ? ['catfish', 'fireduck', 'goldfish', 'duck'] : this.skin === 'sf' ? ['sealion', 'goldfish', 'clownfish', 'pufferfish', 'duck'] : ['goldfish', 'clownfish', 'pufferfish', 'duck'];
     kind ||= pool[Math.floor(Math.random() * pool.length)];
-    const spec = SURPRISES[kind];
+    const spec: SurpriseSpec = SURPRISES[kind];
     const mesh = fishMesh(spec);
     mesh.scale.setScalar(0.001);
     this.group.add(mesh);
@@ -401,12 +446,12 @@ export class Cooler {
     this.onSurprise?.(kind, spec.label);
   }
 
-  hover(on) { this.paperHoverTarget = on ? 1 : 0; }
+  hover(on: boolean) { this.paperHoverTarget = on ? 1 : 0; }
 
   get paperWorld() { return this.paper.getWorldPosition(new THREE.Vector3()); }
   get surpriseWorld() { return this.surprise ? this.surprise.mesh.getWorldPosition(new THREE.Vector3()) : null; }
 
-  update(dt, cameraPos) {
+  update(dt: number, cameraPos?: THREE.Vector3) {
     this.t += dt;
     const t = this.t;
 
@@ -486,8 +531,8 @@ export class Cooler {
         if (s.spec.puffer) {
           const puff = smoothstep(0.4, 0.5, p) * (1 - smoothstep(0.7, 0.8, p));
           scale *= 1 + puff * 0.7;
-          mesh.getObjectByName('body').scale.set(lerp(1.6, 1.25, puff), lerp(1, 1.25, puff), lerp(1, 1.25, puff));
-          mesh.getObjectByName('spikes').scale.setScalar(0.6 + puff * 0.7);
+          mesh.getObjectByName('body')!.scale.set(lerp(1.6, 1.25, puff), lerp(1, 1.25, puff), lerp(1, 1.25, puff));
+          mesh.getObjectByName('spikes')!.scale.setScalar(0.6 + puff * 0.7);
           if (puff > 0.5 && !s.puffed) { s.puffed = true; this.audio?.bloop(0.6); }
         }
         if (Math.random() < dt * 1.2) this.bubbles.push({ x: mesh.position.x, z: mesh.position.z, y: mesh.position.y + 0.02, vy: 0.12, r: 0.003, ph: 0, delay: 0 });
@@ -495,7 +540,7 @@ export class Cooler {
       mesh.scale.setScalar(scale);
       if (p >= 1) {
         this.group.remove(mesh);
-        mesh.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+        mesh.traverse((o) => { const m = o as Partial<THREE.Mesh>; m.geometry?.dispose(); (m.material as { dispose?: () => void } | undefined)?.dispose?.(); });
         this.surprise = null;
         this.glug(0.3);
       }

@@ -1,19 +1,46 @@
 // All sound is synthesized: no assets to load, nothing to license.
 
+import type { AudioSettings } from './shared/types.js';
+
+/** Which room's bed of sound and music is playing. */
+export type Ambience = 'office' | 'fancy' | 'fire';
+
+interface NoiseOpts {
+  dur?: number;
+  type?: BiquadFilterType;
+  freq?: number;
+  q?: number;
+  vol?: number;
+  attack?: number;
+  at?: number;
+}
+
+interface ToneOpts {
+  freq?: number;
+  to?: number | null;
+  dur?: number;
+  type?: OscillatorType;
+  vol?: number;
+  attack?: number;
+  at?: number;
+  release?: number | null;
+}
+
 export class Audio {
-  declare ambBus: any;
-  declare ambienceNodes: any;
-  declare ctx: any;
-  declare kind: any;
-  declare master: any;
-  declare musicBus: any;
-  declare muted: any;
-  declare noiseBuf: any;
-  declare settings: any;
-  declare sfxBus: any;
-  declare timers: any;
-  declare voiceBus: any;
-  declare voices: any;
+  /** Made on the first click (browsers start audio only after one); null until then. */
+  ctx: AudioContext | null;
+  settings: AudioSettings;
+  ambienceNodes: AudioNode[];
+  timers: ReturnType<typeof setTimeout>[];
+  kind: Ambience | null;
+  voices: SpeechSynthesisVoice[];
+  muted?: boolean;
+  master!: GainNode;
+  sfxBus!: GainNode;
+  ambBus!: GainNode;
+  musicBus!: GainNode;
+  voiceBus!: GainNode;
+  noiseBuf!: AudioBuffer;
 
   constructor() {
     this.ctx = null;
@@ -30,7 +57,7 @@ export class Audio {
 
   unlock() {
     if (!this.ctx) {
-      const C = window.AudioContext || (window as any).webkitAudioContext;
+      const C: typeof AudioContext | undefined = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!C) return;
       this.ctx = new C();
       this.master = this.ctx.createGain();
@@ -42,9 +69,9 @@ export class Audio {
     if (this.ctx.state === 'suspended') this.ctx.resume();
   }
 
-  gain(to, v = 1) { const g = this.ctx.createGain(); g.gain.value = v; g.connect(to); return g; }
+  gain(to: AudioNode, v = 1) { const g = this.ctx!.createGain(); g.gain.value = v; g.connect(to); return g; }
 
-  configure(s) { Object.assign(this.settings, s); this.apply(); }
+  configure(s: Partial<AudioSettings>) { Object.assign(this.settings, s); this.apply(); }
 
   apply() {
     if (!this.ctx) return;
@@ -57,18 +84,19 @@ export class Audio {
     this.voiceBus.gain.setTargetAtTime(s.voiceVol, t, 0.05);
   }
 
-  setMuted(m) { this.muted = m; this.apply(); if (m && 'speechSynthesis' in window) speechSynthesis.cancel(); }
+  setMuted(m: boolean) { this.muted = m; this.apply(); if (m && 'speechSynthesis' in window) speechSynthesis.cancel(); }
 
   makeNoise() {
-    const len = this.ctx.sampleRate * 2;
-    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ctx = this.ctx!;
+    const len = ctx.sampleRate * 2;
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
     let last = 0;
     for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = w * 0.5 + last * 3; }
     return buf;
   }
 
-  noise(dest, { dur = 0.2, type = 'bandpass', freq = 1000, q = 1, vol = 0.3, attack = 0.005, at = 0 } = {}) {
+  noise(dest: AudioNode, { dur = 0.2, type = 'bandpass', freq = 1000, q = 1, vol = 0.3, attack = 0.005, at = 0 }: NoiseOpts = {}) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime + at;
     const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
@@ -79,7 +107,7 @@ export class Audio {
     src.start(t, Math.random()); src.stop(t + dur + 0.05);
   }
 
-  tone(dest, { freq = 440, to = null, dur = 0.15, type = 'sine', vol = 0.2, attack = 0.005, at = 0, release = null }) {
+  tone(dest: AudioNode, { freq = 440, to = null, dur = 0.15, type = 'sine', vol = 0.2, attack = 0.005, at = 0, release = null }: ToneOpts) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime + at;
     const o = this.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
@@ -125,7 +153,7 @@ export class Audio {
     this.tone(this.voiceBus, { freq: f, to: f * 0.92, dur: 0.06, vol: 0.07, type: 'triangle' });
   }
 
-  speak(text, { pitch = 1, voiceIndex = 0, rate = 1 } = {}) {
+  speak(text: string, { pitch = 1, voiceIndex = 0, rate = 1 } = {}): Promise<unknown> | null {
     if (!('speechSynthesis' in window) || this.muted) return null;
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(text);
@@ -139,18 +167,19 @@ export class Audio {
   stopSpeech() { if ('speechSynthesis' in window) speechSynthesis.cancel(); }
 
   // --- ambience + music ---------------------------------------------------------
-  setAmbience(kind) {
+  setAmbience(kind: Ambience) {
     if (!this.ctx || this.kind === kind) return;
+    const ctx = this.ctx;
     this.stopAmbience();
     this.kind = kind;
-    const bed = (freq, vol, type = 'lowpass') => {
-      const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
-      const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
-      const g = this.ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(vol, this.ctx.currentTime, 1.5);
+    const bed = (freq: number, vol: number, type: BiquadFilterType = 'lowpass') => {
+      const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq;
+      const g = ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(vol, ctx.currentTime, 1.5);
       src.connect(f); f.connect(g); g.connect(this.ambBus); src.start();
       this.ambienceNodes.push(src, g);
     };
-    const every = (min, max, fn) => {
+    const every = (min: number, max: number, fn: () => void) => {
       const loop = () => { fn(); this.timers.push(setTimeout(loop, (min + Math.random() * (max - min)) * 1000)); };
       this.timers.push(setTimeout(loop, (min + Math.random() * (max - min)) * 1000));
     };
@@ -182,20 +211,20 @@ export class Audio {
   stopAmbience() {
     for (const t of this.timers) clearTimeout(t);
     this.timers = [];
-    for (const n of this.ambienceNodes) { try { n.stop ? n.stop() : n.disconnect(); } catch { /* already stopped */ } }
+    for (const n of this.ambienceNodes) { try { n instanceof AudioScheduledSourceNode ? n.stop() : n.disconnect(); } catch { /* already stopped */ } }
     this.ambienceNodes = [];
     this.kind = null;
   }
 
   // An unbothered lofi loop: soft Rhodes-ish chords, a bass, brushed noise.
-  startMusic(kind) {
+  startMusic(kind: Ambience) {
     if (!this.ctx) return;
     const bpm = kind === 'fire' ? 74 : kind === 'fancy' ? 80 : 86;
     const beat = 60 / bpm;
     const prog = kind === 'fancy'
       ? [[62, 65, 69, 72], [60, 64, 67, 71], [57, 60, 64, 67], [59, 62, 65, 69]]
       : [[60, 64, 67, 71], [57, 60, 64, 67], [62, 65, 69, 72], [55, 59, 62, 65]];
-    const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+    const hz = (m: number) => 440 * 2 ** ((m - 69) / 12);
     const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.connect(this.musicBus);
     this.ambienceNodes.push(lp);
     let bar = 0;

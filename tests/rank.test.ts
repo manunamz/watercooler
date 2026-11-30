@@ -3,6 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RANKERS, rankItems, wilson, customRanker, CUSTOM_EXAMPLE } from '../src/news/rank.js';
+import type { Article, FeedItem } from '../src/shared/types.js';
+import type { Cluster } from '../src/news/rank.js';
 
 const now = Date.parse('2026-11-29T18:00:00Z'), h = 3600e3;
 const items = [
@@ -14,13 +16,13 @@ const items = [
   { title: 'Local bakery wins regional award', url: 'd', source: 'NBC News', published: now - 30 * h, rank: 9 },
   // one outlet, fresh
   { title: 'New museum opens downtown this weekend', url: 'e', source: 'NPR', published: now - 1 * h, rank: 5 },
-];
+] as FeedItem[];
 
 for (const r of RANKERS.values()) {
   test(`${r.id}: scores are numbers, and the big fresh story beats the old small one`, async () => {
     const out = await rankItems(items, { ranker: r.id, now });
     for (const a of out) assert.ok(Number.isFinite(a.score), `${r.id} gave ${a.score}`);
-    const pos = (url) => out.findIndex((a) => a.url === url || a.also.some((x) => x.url === url));
+    const pos = (url: string) => out.findIndex((a) => a.url === url || a.also!.some((x) => x.url === url));
     if (r.id !== 'latest') assert.ok(pos('a') < pos('d'), `${r.id}: 3-outlet story should beat the old 1-outlet one`);
     assert.ok(r.name && r.blurb, 'every ranker explains itself in Settings');
   });
@@ -38,10 +40,10 @@ test('wilson: the textbook values', () => {
 });
 
 test('edgerank: sections you bring up rise', async () => {
-  const sectionOf = (c) => (/museum/i.test(c.items[0].title) ? 'Culture' : 'Politics');
+  const sectionOf = (c: Cluster) => (/museum/i.test(c.items[0].title) ? 'Culture' : 'Politics');
   const plain = await rankItems(items, { ranker: 'edgerank', now, sectionOf });
   const keen = await rankItems(items, { ranker: 'edgerank', now, sectionOf, affinity: { Culture: 20 } });
-  const where = (out) => out.findIndex((a) => a.url === 'e');
+  const where = (out: Article[]) => out.findIndex((a) => a.url === 'e');
   assert.ok(where(keen) <= where(plain));
 });
 
@@ -51,7 +53,7 @@ test('your own ranker: the example compiles and runs', async () => {
 });
 
 test('your own ranker: a syntax error falls back to Coverage and says why', async () => {
-  const errors = [];
+  const errors: Error[] = [];
   assert.throws(() => customRanker('return (('));
   const out = await rankItems(items, { ranker: 'custom', custom: 'return ((', now, onError: (e) => errors.push(e) });
   assert.equal(errors.length, 1);
@@ -60,7 +62,7 @@ test('your own ranker: a syntax error falls back to Coverage and says why', asyn
 
 test('your own ranker: throwing or returning junk falls back too', async () => {
   for (const code of ['throw new Error("nope")', 'return "ten"']) {
-    const errors = [];
+    const errors: Error[] = [];
     const out = await rankItems(items, { ranker: 'custom', custom: code, now, onError: (e) => errors.push(e) });
     assert.ok(errors.length >= 1, code);
     assert.ok(out.every((a) => Number.isFinite(a.score)), code);

@@ -5,7 +5,8 @@
 // things that glow or move are meshes of their own.
 
 import * as THREE from 'three';
-import { rb, rbc } from './kit.js';
+import { rb, rbc, type Rng, type Updater } from './kit.js';
+import type { Quality } from '../../../shared/types.js';
 import { buildBonsai } from '../../props/bonsai.js';
 import { box, canvasTexture, cyl, place, rng, tint } from '../../util.js';
 
@@ -25,7 +26,7 @@ const C = {
 };
 
 // local offset (dx, dz) turned by ry around (x, z)
-const rot = (x, z, ry, dx, dz) => [x + dx * Math.cos(ry) + dz * Math.sin(ry), z - dx * Math.sin(ry) + dz * Math.cos(ry)];
+const rot = (x: number, z: number, ry: number, dx: number, dz: number): [number, number] => [x + dx * Math.cos(ry) + dz * Math.sin(ry), z - dx * Math.sin(ry) + dz * Math.cos(ry)];
 
 // --- textures -------------------------------------------------------------------------
 function plankTex() {
@@ -51,7 +52,7 @@ function rugTex() {
   // round rug under the cooler: cream with terracotta and sage rings, a scatter of dots
   return canvasTexture(512, 512, (g, w) => {
     const c = w / 2;
-    const ring = (rad, width, col) => { g.strokeStyle = col; g.lineWidth = width; g.beginPath(); g.arc(c, c, rad, 0, 7); g.stroke(); };
+    const ring = (rad: number, width: number, col: string) => { g.strokeStyle = col; g.lineWidth = width; g.beginPath(); g.arc(c, c, rad, 0, 7); g.stroke(); };
     g.fillStyle = '#f6ead6'; g.beginPath(); g.arc(c, c, c, 0, 7); g.fill();
     ring(c - 16, 26, '#e8a87c'); ring(c - 40, 6, '#fff6ea'); ring(c - 58, 10, '#7fb59a');
     g.fillStyle = '#e8a87c';
@@ -60,7 +61,7 @@ function rugTex() {
   });
 }
 
-function stripeRugTex(base, stripe, edge) {
+function stripeRugTex(base: string, stripe: string, edge: string) {
   return canvasTexture(512, 512, (g, w, h) => {
     g.fillStyle = edge; g.beginPath(); g.roundRect(0, 0, w, h, 70); g.fill();
     g.fillStyle = base; g.beginPath(); g.roundRect(26, 26, w - 52, h - 52, 52); g.fill();
@@ -78,7 +79,7 @@ function slatTex() {
   }, { repeat: [RW * 2 / 1.2, (RZ1 - RZ0) / 0.3] });
 }
 
-function neonTex(text) {
+function neonTex(text: string) {
   return canvasTexture(512, 128, (g, w) => {
     g.fillStyle = '#000'; g.fillRect(0, 0, w, 128);
     g.font = 'italic 600 72px "Brush Script MT", "Snell Roundhand", cursive'; g.textAlign = 'center';
@@ -120,7 +121,7 @@ function posterTex() {
   });
 }
 
-function printTex(kind) {
+function printTex(kind: number) {
   return canvasTexture(128, 160, (g, w, h) => {
     if (kind === 0) {
       g.fillStyle = '#ffefe6'; g.fillRect(0, 0, w, h);
@@ -143,7 +144,7 @@ function printTex(kind) {
 
 // --- props --------------------------------------------------------------------------------
 // A potted plant, its pot on the floor (or a surface at y) at x, z.
-function plant(out, r, kind, x, z, s = 1, y = 0, potColor = C.pot) {
+function plant(out: THREE.BufferGeometry[], r: Rng, kind: 'monstera' | 'fig' | 'snake' | 'succulent' | 'trailing', x: number, z: number, s = 1, y = 0, potColor = C.pot) {
   const potH = (kind === 'succulent' ? 0.12 : 0.46) * s, potR = (kind === 'succulent' ? 0.07 : 0.26) * s;
   out.push(place(tint(new THREE.CylinderGeometry(potR, potR * 0.78, potH, 18), potColor), x, y + potH / 2, z));
   out.push(place(tint(new THREE.TorusGeometry(potR * 0.97, potR * 0.1, 6, 18), new THREE.Color(potColor).offsetHSL(0, 0, -0.06).getHex()), x, y + potH, z, Math.PI / 2));
@@ -183,15 +184,15 @@ function plant(out, r, kind, x, z, s = 1, y = 0, potColor = C.pot) {
 }
 
 // A cone-shaded pendant lamp hanging from the ceiling to shade height y.
-function pendant(out, glows, x, y, z, color, s = 1) {
+function pendant(out: THREE.BufferGeometry[], glows: THREE.BufferGeometry[], x: number, y: number, z: number, color: number, s = 1) {
   out.push(cyl(0.006, 0.006, RH - y, INK, x, y, z, 4));
   const shade = new THREE.ConeGeometry(0.26 * s, 0.24 * s, 20, 1, true); out.push(place(tint(shade, color), x, y, z));
   out.push(cyl(0.04 * s, 0.05 * s, 0.05 * s, INK, x, y + 0.1 * s, z, 10));
   glows.push(place(new THREE.SphereGeometry(0.075 * s, 12, 8), x, y - 0.11 * s, z));
 }
 
-function armchair(out, x, z, ry, color, s = 1) {
-  const p = (dx, dz) => rot(x, z, ry, dx * s, dz * s);
+function armchair(out: THREE.BufferGeometry[], x: number, z: number, ry: number, color: number, s = 1) {
+  const p = (dx: number, dz: number) => rot(x, z, ry, dx * s, dz * s);
   const dark = new THREE.Color(color).offsetHSL(0, 0, -0.08).getHex();
   let [px, pz] = p(0, 0); out.push(rb(0.86 * s, 0.32 * s, 0.82 * s, 0.1 * s, color, px, 0.1 * s, pz, ry));
   [px, pz] = p(0, 0.04); out.push(rb(0.62 * s, 0.14 * s, 0.66 * s, 0.07 * s, new THREE.Color(color).offsetHSL(0, 0, 0.05).getHex(), px, 0.4 * s, pz, ry));
@@ -200,16 +201,16 @@ function armchair(out, x, z, ry, color, s = 1) {
   for (const [dx, dz] of [[-0.32, -0.3], [0.32, -0.3], [-0.32, 0.3], [0.32, 0.3]]) { [px, pz] = p(dx, dz); out.push(cyl(0.025 * s, 0.018 * s, 0.1 * s, C.woodDark, px, 0, pz, 6)); }
 }
 
-function book(out, x, y, z, ry, h, t, d, color) {
+function book(out: THREE.BufferGeometry[], x: number, y: number, z: number, ry: number, h: number, t: number, d: number, color: number) {
   out.push(rb(t, h, d, 0.008, color, x, y, z, ry));
   out.push(box(t * 0.92, 0.006, d * 0.7, 0xfff6ea, x, y + h * 0.75, z, ry));
 }
 
 // --- the room -------------------------------------------------------------------------------
-export function buildInterior(group, statics, glossies, updaters, r, { quality = 'high', openPlan = false } = {}) {
-  let bonsai = null;
+export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[], glossies: THREE.BufferGeometry[], updaters: Updater[], r: Rng, { quality = 'high', openPlan = false }: { quality?: Quality; openPlan?: boolean } = {}) {
+  let bonsai: ReturnType<typeof buildBonsai> | null = null;
   const S = statics, G = glossies;
-  const glows = [];
+  const glows: THREE.BufferGeometry[] = [];
 
   // floor, rug, ceiling
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(RW * 2, RZ1 - RZ0), new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 0.6 }));
@@ -224,7 +225,7 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
   else S.push(box(RW * 2, 0.22, 0.3, C.trim, 0, RH - 0.22, RZ1 - 0.15), box(0.3, 0.22, RZ1 - RZ0, C.trim, RW - 0.15, RH - 0.22, 0));
 
   // walls: cream above a sage wainscot with a cream rail and a walnut skirting
-  const wall = (len, cx, cz, ry) => {
+  const wall = (len: number, cx: number, cz: number, ry: number) => {
     const g = new THREE.PlaneGeometry(len, RH); place(g, cx, RH / 2, cz, 0, ry);
     S.push(tint(g, C.wall));
     const w = new THREE.PlaneGeometry(len, 1.0); place(w, cx + Math.sin(ry) * 0.012, 0.5, cz + Math.cos(ry) * 0.012, 0, ry); S.push(tint(w, C.wainscot));
@@ -266,7 +267,7 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
   const g2 = new THREE.Mesh(new THREE.PlaneGeometry(GLASS_Z1 - RZ0, RH), glassMat); g2.position.set(-RW, RH / 2, (RZ0 + GLASS_Z1) / 2); g2.rotation.y = Math.PI / 2; group.add(g2);
   // glints: a couple of slanted white streaks per pane, the cartoon cue for glass
   const glint = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false });
-  const glints = [];
+  const glints: THREE.BufferGeometry[] = [];
   for (let x = -RW + 0.75; x < RW; x += 3.0) for (const [dx, w] of [[-0.2, 0.16], [0.08, 0.06]]) glints.push(place(new THREE.PlaneGeometry(w, 1.5), x + dx, 1.9, RZ0 + 0.01, 0, 0, -0.45));
   for (let z = RZ0 + 0.6; z < GLASS_Z1 - 0.3; z += 2.4) for (const [dz, w] of [[-0.2, 0.16], [0.08, 0.06]]) glints.push(place(new THREE.PlaneGeometry(w, 1.5), -RW + 0.01, 1.9, z + dz, 0, Math.PI / 2, -0.45));
   const glintMesh = new THREE.Mesh(mergeSimple(glints), glint); glintMesh.userData.noOutline = true; group.add(glintMesh);
@@ -508,7 +509,7 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
   const tail = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), white); tail.position.set(-0.2, 0.2, -0.12); dog.add(tail);
   const ball = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), new THREE.MeshStandardMaterial({ color: 0xc6e45a, roughness: 0.8 })); ball.position.set(0.55, 0.05, 0.3); dog.add(ball);
   dog.position.set(-3.75, 0, 2.35); dog.rotation.y = 0.9;
-  dog.traverse((o: any) => { if (o.isMesh) { o.castShadow = true; o.userData.noOutline = true; } });
+  dog.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.userData.noOutline = true; } });
   group.add(dog);
   updaters.push((dt, t) => { const b = 1 + Math.sin(t * 1.4) * 0.03; torso.scale.set(b, 1, 0.9 * b); head.position.y = 0.18 + Math.sin(t * 1.4) * 0.003; });
 
@@ -518,7 +519,7 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
   plant(S, r, 'fig', -5.4, 4.0 - 0.3, 0.9, 0, C.pot);
 
   // fairy lights swagged along the back wall over the bar and the credenza
-  const fairy = [];
+  const fairy: THREE.BufferGeometry[] = [];
   for (const [xa, xb] of [[-2.9, 0.5], [1.9, 4.4]]) {
     const n = Math.round((xb - xa) / 0.16);
     for (let i = 0; i <= n; i++) {
@@ -542,7 +543,7 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
 }
 
 // merge plain geometries (positions/normals/uvs only)
-function mergeSimple(geos) {
+function mergeSimple(geos: THREE.BufferGeometry[]) {
   let n = 0; for (const g of geos) n += (g.index ? g.index.count : g.attributes.position.count);
   const pos = new Float32Array(n * 3), nrm = new Float32Array(n * 3);
   let o = 0;

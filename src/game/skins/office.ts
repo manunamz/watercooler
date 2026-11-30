@@ -6,8 +6,9 @@
 import * as THREE from 'three';
 import { box, merged, place, radialSprite, rng, tint, vc } from '../util.js';
 import { buildBonsai } from '../props/bonsai.js';
-import { ball, books, chair, cylAt, deskLamp, mug, paperStack, penCup, photoFrame, plant, rbox, rboxAt, shade, succulent } from './office/kit.js';
+import { ball, books, chair, cylAt, deskLamp, mug, paperStack, penCup, photoFrame, plant, rbox, rboxAt, shade, succulent, type Sink } from './office/kit.js';
 import { buildOutside } from './office/outside.js';
+import type { Skin } from '../world.js';
 import {
   ROUND, bannerTex, bulletinTex, ceilingTex, clockFace, dangerDialTex, daysTex, exitTex, frameTex, noteTex,
   fabricTex, plankTex, posterTex, rugTex, screenTex, signTex, vendingTex, wainscotTex, wallTex, whiteboardTex,
@@ -97,19 +98,22 @@ function flameMaterial() {
 }
 
 /** A plane with a canvas texture, facing +z after turning ry. */
-function decal(group, tex, w, h, x, y, z, ry = 0, opts = {}) {
+function decal(group: THREE.Object3D, tex: THREE.Texture, w: number, h: number, x: number, y: number, z: number, ry = 0, opts: THREE.MeshStandardMaterialParameters = {}) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, ...opts }));
   m.position.set(x, y, z); m.rotation.y = ry;
   group.add(m);
   return m;
 }
 
-export function buildOffice({ fine = false, quality = 'high' }) {
+/** What runs each frame; the fire's flames turn toward the camera. */
+type Updater = (dt: number, t: number, camera?: THREE.Camera) => void;
+
+export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean; quality?: string }): Skin {
   const group = new THREE.Group();
-  const updaters = [];
+  const updaters: Updater[] = [];
   const r = rng(fine ? 77 : 76);
   const P = fine ? PAL.fine : PAL.office;
-  const sink = { m: [], g: [] };
+  const sink: Sink = { m: [], g: [] };
   const S = sink.m, G = sink.g;
 
   // --- shell ---------------------------------------------------------------
@@ -126,7 +130,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   group.add(ceil);
 
   const wallMat = new THREE.MeshStandardMaterial({ map: wallTex(fine), roughness: 0.9 });
-  const wall = (w, h, x, y, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; group.add(m); };
+  const wall = (w: number, h: number, x: number, y: number, z: number, ry: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat); m.position.set(x, y, z); m.rotation.y = ry; m.receiveShadow = true; group.add(m); };
   wall(W, H, 0, H / 2, D0, 0);
   wall(W, H, 0, H / 2, D1, Math.PI);
   wall(D1 - D0, H, XL, H / 2, (D0 + D1) / 2, Math.PI / 2);
@@ -137,8 +141,8 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   wall(D1 - WIN.z1, WIN.y1 - WIN.y0, XR, (WIN.y0 + WIN.y1) / 2, (WIN.z1 + D1) / 2, -Math.PI / 2);
 
   // wainscot below a chair rail, a chunky skirting and a crown molding, all in the trim color
-  const wains = [];
-  const wainPlane = (len, x, z, ry) => {
+  const wains: THREE.BufferGeometry[] = [];
+  const wainPlane = (len: number, x: number, z: number, ry: number) => {
     const g = new THREE.PlaneGeometry(len, 0.88);
     const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * len / 0.9);
     wains.push(place(g, x, 0.44, z, 0, ry));
@@ -149,7 +153,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   const wtex = wainscotTex(fine); wtex.repeat.set(1, 1);
   group.add(merged(wains, new THREE.MeshStandardMaterial({ map: wtex, roughness: 0.9 }), { cast: false, receive: true }));
   const trim = P.trim, trimDark = shade(P.trim, -0.08);
-  const run = (h, d, y, col) => {
+  const run = (h: number, d: number, y: number, col: THREE.ColorRepresentation) => {
     S.push(rbox(W, h, d, col, 0, y, D0 + d / 2, 0, 0.012, 1), rbox(W, h, d, col, 0, y, D1 - d / 2, 0, 0.012, 1));
     S.push(rbox(d, h, D1 - D0 - 2 * d, col, XL + d / 2, y, (D0 + D1) / 2, 0, 0.012, 1), rbox(d, h, D1 - D0 - 2 * d, col, XR - d / 2, y, (D0 + D1) / 2, 0, 0.012, 1));
   };
@@ -218,7 +222,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   // --- ceiling: troffers (one flickers), vents, a smoke detector ----------------
   const panelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: fine ? 0xffa050 : 0xfff6e8, emissiveIntensity: fine ? 0.55 : 1.0 });
   const badMat = panelMat.clone();
-  const panelsOk = [], panelsBad = [];
+  const panelsOk: THREE.BufferGeometry[] = [], panelsBad: THREE.BufferGeometry[] = [];
   let i = 0;
   for (const x of [-3.6, -1.2, 1.2, 3.6]) for (const z of [-2.4, 0, 2.4]) {
     const bad = i++ === 6;
@@ -267,7 +271,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   }
 
   // --- back wall: bulletin board, credenza, poster, signs, jugs, vending -------------
-  const board = (w, h, x, y, z, tex, frameCol, ry = 0) => {
+  const board = (w: number, h: number, x: number, y: number, z: number, tex: THREE.Texture, frameCol: THREE.ColorRepresentation, ry = 0) => {
     const dx = Math.sin(ry), dz = Math.cos(ry);
     G.push(rboxAt(w + 0.12, h + 0.12, 0.05, frameCol, x + dx * 0.025, y, z + dz * 0.025, 0, ry, 0, 0.03, 2));
     return decal(group, tex, w, h, x + dx * 0.053, y, z + dz * 0.053, ry);
@@ -360,7 +364,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   clock.add(rim);
   const back = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.03, 32), new THREE.MeshStandardMaterial({ color: fine ? 0x2a1a10 : 0xff8a5b }));
   back.rotation.x = Math.PI / 2; back.position.z = -0.016; clock.add(back);
-  const hand = (len, w, c, zz) => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, 0.004), new THREE.MeshStandardMaterial({ color: c })); m.position.y = len / 2 - 0.015; g.add(m); g.position.z = zz; clock.add(g); return g; };
+  const hand = (len: number, w: number, c: THREE.ColorRepresentation, zz: number) => { const g = new THREE.Group(); const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, 0.004), new THREE.MeshStandardMaterial({ color: c })); m.position.y = len / 2 - 0.015; g.add(m); g.position.z = zz; clock.add(g); return g; };
   const hh = hand(0.085, 0.014, 0x2b2d42, 0.006), mh = hand(0.125, 0.009, 0x2b2d42, 0.011), sh = hand(0.135, 0.004, 0xef476f, 0.016);
   const pin = new THREE.Mesh(new THREE.CircleGeometry(0.012, 12), new THREE.MeshStandardMaterial({ color: 0x2b2d42 })); pin.position.z = 0.02; clock.add(pin);
   clock.position.set(2.35, fine ? 2.18 : 1.78, D0 + 0.035);
@@ -374,16 +378,16 @@ export function buildOffice({ fine = false, quality = 'high' }) {
   if (fine) board(0.6, 0.42, 2.35, 1.5, D0, dangerDialTex(), 0x3a2a1a);
 
   // --- cubicles (left side) ---------------------------------------------------
-  let bonsai = null;
+  let bonsai: THREE.Group | null = null;
   const screens = [];
   const kinds = fine ? ['sheet', 'fire', 'mail', 'code', 'deck', 'sheet'] : ['sheet', 'code', 'mail', 'deck', 'sheet', 'code'];
-  const PN = [];
+  const PN: THREE.BufferGeometry[] = [];
   const pinCols = fine ? [0xf0e0c0, 0xe8f0b0, 0xffd9a0] : [0xfff59a, 0xffc6ff, 0xcaffbf, 0xffffff, 0xffd6a5];
   for (let row = 0; row < 2; row++) for (let c = 0; c < 3; c++) {
     const n = row * 3 + c;
     const x0 = -4.9 + row * 1.7, z0 = -2.9 + c * 1.75;
     // panels with a rounded cap rail
-    const pan = (w, d, x, z) => { PN.push(rbox(w, 1.22, d, P.panel, x, 0.02, z, 0, 0.025, 1)); S.push(rbox(w + 0.02, 0.05, d + 0.02, P.panelCap, x, 1.22, z, 0, 0.02, 1)); };
+    const pan = (w: number, d: number, x: number, z: number) => { PN.push(rbox(w, 1.22, d, P.panel, x, 0.02, z, 0, 0.025, 1)); S.push(rbox(w + 0.02, 0.05, d + 0.02, P.panelCap, x, 1.22, z, 0, 0.02, 1)); };
     pan(1.5, 0.06, x0 + 0.75, z0);
     pan(0.06, 1.6, x0 + 1.5, z0 + 0.83);
     if (row === 0) pan(0.06, 1.6, x0, z0 + 0.83);
@@ -537,8 +541,8 @@ export function buildOffice({ fine = false, quality = 'high' }) {
 
   // --- the fire -------------------------------------------------------------------
   if (fine) {
-    const flames = [];
-    const fireLights = [];
+    const flames: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
+    const fireLights: THREE.PointLight[] = [];
     // [x, base y, z, width, height]: fires on things, which turn to face you
     const spots = [
       [-4.25, 0.77, -2.55, 0.8, 0.85], [-2.5, 0.77, -0.8, 0.55, 0.6], [-3.72, 1.0, -2.65, 0.38, 0.55], [-4.85, 0, 2.5, 0.9, 1.1], [-3.6, 1.06, D1 - 0.4, 0.6, 0.6],
@@ -554,12 +558,12 @@ export function buildOffice({ fine = false, quality = 'high' }) {
     ];
     const glowTex = radialSprite('rgba(255,150,60,0.55)', 'rgba(255,110,30,0)');
     const sootTex = radialSprite('rgba(22,10,4,0.8)', 'rgba(22,10,4,0)');
-    const glows = [];
+    const glows: (THREE.Sprite | THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>)[] = [];
     // the nearest wall to a point: how far off it the point is, and its inward normal
-    const nearestWall = (x, z) => [[x - XL, 1, 0], [XR - x, -1, 0], [z - D0, 0, 1], [D1 - z, 0, -1]].sort((a, b) => a[0] - b[0])[0];
+    const nearestWall = (x: number, z: number) => [[x - XL, 1, 0], [XR - x, -1, 0], [z - D0, 0, 1], [D1 - z, 0, -1]].sort((a, b) => a[0] - b[0])[0];
     // a glow round a fire: a sprite that faces you, kept small enough near a wall that it can't
     // tip into it (that clips it along a hard line), plus the light it throws on the wall itself
-    const addGlow = (x, y, z, size) => {
+    const addGlow = (x: number, y: number, z: number, size: number) => {
       const [dist, nx, nz] = nearestWall(x, z);
       const ph = r() * 10;
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -618,7 +622,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
     }
     // smoke under the ceiling
     const smokeTex = radialSprite('rgba(46,26,16,0.55)', 'rgba(46,26,16,0)');
-    const smoke = [];
+    const smoke: THREE.Sprite[] = [];
     for (let k = 0; k < (quality === 'low' ? 24 : 44); k++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.45 + r() * 0.3 }));
       s.position.set(r.range(-5, 5), r.range(2.2, 2.6), r.range(-3.4, 3.6));
@@ -637,7 +641,7 @@ export function buildOffice({ fine = false, quality = 'high' }) {
     updaters.push((dt, t, camera) => {
       for (const f of flames) {
         f.material.uniforms.time.value = t;
-        const face = f.userData.face;
+        const face = f.userData.face as { wallYaw: number; max: number } | undefined;
         if (camera && face) {
           // turn toward the camera, but no further from the wall's normal than face.max
           let d = Math.atan2(camera.position.x - f.position.x, camera.position.z - f.position.z) - face.wallYaw;
@@ -670,6 +674,6 @@ export function buildOffice({ fine = false, quality = 'high' }) {
     flavor: fine
       ? 'The office is visibly on fire: flames on the desks (one has a bonsai going up like a torch), the copier, the microwave and the window blinds, smoke under the ceiling, embers drifting past, a red sky outside. A banner on the wall says EVERYTHING IS FINE and the sign reads 0 days since the last fire. Everyone, including you, is calmly ignoring it. Mention it only in passing and in a calm, unbothered way, the way people do. Everything is fine.'
       : 'It’s a regular weekday in an ordinary mid-size office: maple floors, a round rug by the water cooler, cubicles (someone keeps a bonsai on their desk), one flickering fluorescent light, a bulletin board with a potluck sign-up, donuts on the credenza, a vending machine, an out-of-order copier, a little kitchenette, and a window onto the parking lot.',
-    update(dt, t, camera) { for (const u of updaters) u(dt, t, camera); },
+    update(dt: number, t: number, camera?: THREE.Camera) { for (const u of updaters) u(dt, t, camera); },
   };
 }

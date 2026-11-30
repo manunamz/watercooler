@@ -15,10 +15,13 @@ import * as THREE from 'three';
 import { gradientMap } from '../../toon.js';
 import { canvasTexture, rng, tint, vc } from '../../util.js';
 import { COMPOSE, groundY, inView, isWater, ll, toWorld } from './geo.js';
-import { instanced, mergeGeos } from './kit.js';
+import { instanced, mergeGeos, type CityCtx, type Inst, type Ring, type Rng, type Vec } from './kit.js';
+import type { CityData } from './data.js';
+import type { Street } from './city.js';
+import type { Exclusion } from './sites.js';
 
-const hash = (i) => { let h = i | 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-const pick = (arr, u) => arr[Math.floor(u * arr.length) % arr.length];
+const hash = (i: number) => { let h = i | 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const pick = <T>(arr: readonly T[], u: number): T => arr[Math.floor(u * arr.length) % arr.length];
 
 // --- palettes ---------------------------------------------------------------------------------------
 const PAL = {
@@ -40,7 +43,10 @@ const AWN = [0xe63946, 0x2a9d8f, 0xffd166, 0x457b9d, 0xff8a5b, 0x5b8def, 0xef476
 // Each painter draws one tile three ways: 'color' (the picture), 'mask' (white = the paint shows) and
 // 'lit' (windows that glow at night).
 const WIN = '#7f9fb6', WIN_HI = 'rgba(255,255,255,0.45)';
-function litFill(g, mode, rnd) { if (mode !== 'lit') return null; const k = rnd(); return k < 0.5 ? null : k < 0.8 ? '#ffd27a' : '#ffe6b0'; }
+type Mode = 'color' | 'mask' | 'lit';
+/** A facade tile, `w` by `h` meters, and how to draw it each way. */
+interface Facade { w: number; h: number; draw(g: CanvasRenderingContext2D, S: number, mode: Mode, rnd: Rng): void }
+function litFill(g: CanvasRenderingContext2D, mode: Mode, rnd: Rng) { if (mode !== 'lit') return null; const k = rnd(); return k < 0.5 ? null : k < 0.8 ? '#ffd27a' : '#ffe6b0'; }
 const FACADES = {
   // two bays by two storeys of a Victorian: tall windows with hoods, belt courses, siding
   victorian: { w: 7.2, h: 7.0, draw(g, S, mode, rnd) {
@@ -160,14 +166,15 @@ const FACADES = {
     g.fillStyle = mode === 'mask' ? '#000' : '#4f6274'; g.fillRect(150, 90, 60, 50);
     g.fillStyle = mode === 'mask' ? '#000' : '#fffaf2'; g.fillRect(146, 140, 68, 5);
   } },
-};
+} satisfies Record<string, Facade>;
+type FacadeKind = keyof typeof FACADES;
 
-function facadeTextures(kind, seed) {
+function facadeTextures(kind: FacadeKind, seed: number) {
   const f = FACADES[kind], S = 256;
   const map = canvasTexture(S, S, (g) => {
     f.draw(g, S, 'color', rng(seed));
     const m = document.createElement('canvas'); m.width = m.height = S;
-    const mg = m.getContext('2d'); f.draw(mg, S, 'mask', rng(seed));
+    const mg = m.getContext('2d')!; f.draw(mg, S, 'mask', rng(seed));
     const img = g.getImageData(0, 0, S, S), mk = mg.getImageData(0, 0, S, S).data;
     for (let i = 0; i < S * S; i++) img.data[i * 4 + 3] = mk[i * 4] > 127 ? 255 : 160;
     g.putImageData(img, 0, 0);
@@ -178,7 +185,7 @@ function facadeTextures(kind, seed) {
 }
 
 // A toon material whose map's alpha says where the vertex color (the building's paint) applies.
-function paintedMaterial(tex) {
+function paintedMaterial(tex: ReturnType<typeof facadeTextures>) {
   const m = new THREE.MeshToonMaterial({ map: tex.map, gradientMap: gradientMap(), vertexColors: true, emissive: 0xffffff, emissiveMap: tex.lit, emissiveIntensity: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
     sh.fragmentShader = sh.fragmentShader
@@ -192,8 +199,8 @@ function paintedMaterial(tex) {
 
 // --- neighborhoods ------------------------------------------------------------------------------------
 function neighborhoods() {
-  const box = (s, w, n, e) => { const [x0, z1] = ll(s, w), [x1, z0] = ll(n, e); return { x0, x1, z0, z1 }; };
-  const inB = (b, x, z) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
+  const box = (s: number, w: number, n: number, e: number) => { const [x0, z1] = ll(s, w), [x1, z0] = ll(n, e); return { x0, x1, z0, z1 }; };
+  const inB = (b: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
   const B = {
     chinatown: box(37.7900, -122.4087, 37.7975, -122.4043),
     fidi: box(37.7880, -122.4050, 37.7990, -122.3880),
@@ -203,8 +210,8 @@ function neighborhoods() {
   };
   // Market Street, from the Ferry Building to Van Ness: south-east of it is SoMa
   const [mx0, mz0] = ll(37.7955, -122.3937), [mx1, mz1] = ll(37.7752, -122.4192);
-  const soma = (x, z) => ((mx1 - mx0) * (z - mz0) - (mz1 - mz0) * (x - mx0)) < 0 && z > mz0 - 400;
-  return (x, z) => {
+  const soma = (x: number, z: number) => ((mx1 - mx0) * (z - mz0) - (mz1 - mz0) * (x - mx0)) < 0 && z > mz0 - 400;
+  return (x: number, z: number) => {
     if (inB(B.chinatown, x, z)) return 'chinatown';
     if (inB(B.marin, x, z)) return 'marin';
     if (inB(B.presidio, x, z)) return 'presidio';
@@ -217,9 +224,9 @@ function neighborhoods() {
 export const _test = { neighborhoods };
 
 // --- streets, for which side is the front and which streets have shops ------------------------------
-function streetIndex(streets) {
-  const C = 40, cells = new Map();
-  const key = (i, j) => i * 100003 + j;
+function streetIndex(streets: Street[]) {
+  const C = 40, cells = new Map<number, [number, number, number, number, boolean][]>();
+  const key = (i: number, j: number) => i * 100003 + j;
   for (const s of streets) {
     if (!/motorway|primary|secondary|residential|service|pedestrian/.test(s.cls)) continue;
     const shop = /primary|secondary/.test(s.cls);
@@ -227,10 +234,10 @@ function streetIndex(streets) {
       const a = s.pts[k - 1], b = s.pts[k];
       const i0 = Math.floor(Math.min(a[0], b[0]) / C), i1 = Math.floor(Math.max(a[0], b[0]) / C), j0 = Math.floor(Math.min(a[1], b[1]) / C), j1 = Math.floor(Math.max(a[1], b[1]) / C);
       if ((i1 - i0 + 1) * (j1 - j0 + 1) > 400) continue;
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const kk = key(i, j); if (!cells.has(kk)) cells.set(kk, []); cells.get(kk).push([a[0], a[1], b[0], b[1], shop]); }
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const kk = key(i, j); if (!cells.has(kk)) cells.set(kk, []); cells.get(kk)!.push([a[0], a[1], b[0], b[1], shop]); }
     }
   }
-  return (x, z) => {
+  return (x: number, z: number) => {
     let best = 1e9, shop = false;
     const i = Math.floor(x / C), j = Math.floor(z / C);
     for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
@@ -248,13 +255,13 @@ function streetIndex(streets) {
 
 // --- geometry accumulator ---------------------------------------------------------------------------
 class Acc {
-  declare c: any;
-  declare n: any;
-  declare p: any;
-  declare uv: any;
+  p: number[];
+  n: number[];
+  c: number[];
+  uv: number[] | null;
 
   constructor(uv = true) { this.p = []; this.n = []; this.c = []; this.uv = uv ? [] : null; }
-  tri(a, b, c, n, col, ua?, ub?, uc?) {
+  tri(a: Vec, b: Vec, c: Vec, n: Vec, col: readonly Vec[], ua?: Vec, ub?: Vec, uc?: Vec) {
     this.p.push(...a, ...b, ...c); this.n.push(...n, ...n, ...n); this.c.push(...col[0], ...col[1], ...col[2]);
     if (this.uv) this.uv.push(...(ua || [0, 0]), ...(ub || [0, 0]), ...(uc || [0, 0]));
   }
@@ -268,11 +275,11 @@ class Acc {
     return g;
   }
 }
-const C3 = (hex, f = 1) => { const c = new THREE.Color(hex); return [c.r * f, c.g * f, c.b * f]; };
-const UP = [0, 1, 0];
+const C3 = (hex: THREE.ColorRepresentation, f = 1): [number, number, number] => { const c = new THREE.Color(hex); return [c.r * f, c.g * f, c.b * f]; };
+const UP: Vec = [0, 1, 0];
 
 // walls of a ring from y0 to y1, with uvs tiling `tex` (tile tw x th meters), starting at perimeter u0
-function walls(acc, ring, y0, y1, vBase, tw, th, col, u0 = 0, ao = true) {
+function walls(acc: Acc, ring: Ring, y0: number, y1: number, vBase: number, tw: number, th: number, col: Vec, u0 = 0, ao = true) {
   let area = 0; for (let k = 0; k < ring.length; k++) { const [x1, z1] = ring[k], [x2, z2] = ring[(k + 1) % ring.length]; area += x1 * z2 - x2 * z1; }
   const sign = Math.sign(area) || 1;
   const cTop = col, cBot = ao ? col.map((v) => v * 0.8) : col;
@@ -290,7 +297,7 @@ function walls(acc, ring, y0, y1, vBase, tw, th, col, u0 = 0, ao = true) {
   }
   return per;
 }
-function flatRoof(acc, ring, y, col) {
+function flatRoof(acc: Acc, ring: Ring, y: number, col: Vec) {
   let tris;
   try { tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []); } catch { return; }
   for (const [a, b, c] of tris) {
@@ -299,8 +306,10 @@ function flatRoof(acc, ring, y, col) {
     acc.tri(A, B, Cc, UP, [col, col, col]);
   }
 }
-function obb(ring) {
-  let best = null;
+/** A footprint's minimum-area oriented rectangle: its corners, its long axis (ux, uz), size and center. */
+interface Obb { ring: Ring; ux: number; uz: number; len: number; wid: number; cx: number; cz: number }
+function obb(ring: Ring): Obb | null {
+  let best: { ar: number; ux: number; uz: number; a0: number; a1: number; b0: number; b1: number } | null = null;
   for (let k = 0; k < ring.length; k++) {
     const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length];
     const L = Math.hypot(bx - ax, bz - az); if (L < 0.8) continue;
@@ -312,20 +321,20 @@ function obb(ring) {
   }
   if (!best) return null;
   const { ux, uz, a0, a1, b0, b1 } = best;
-  const P = (a, b) => [a * ux - b * uz, a * uz + b * ux];
+  const P = (a: number, b: number): [number, number] => [a * ux - b * uz, a * uz + b * ux];
   return { ring: [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)], ux, uz, len: a1 - a0, wid: b1 - b0, cx: P((a0 + a1) / 2, (b0 + b1) / 2)[0], cz: P((a0 + a1) / 2, (b0 + b1) / 2)[1] };
 }
-function face(acc, a, b, c, col) {
+function face(acc: Acc, a: Vec, b: Vec, c: Vec, col: Vec) {
   const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
   let n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
   const l = Math.hypot(...n) || 1; n = n.map((v) => v / l);
   acc.tri(a, b, c, n, [col, col, col]);
 }
 // a pitched roof over an oriented rectangle, ridge along `along` ('len' or 'wid'); hip = true slopes the ends too
-function pitched(acc, o, y, colHex, rise, hip = false) {
+function pitched(acc: Acc, o: Obb, y: number, colHex: number, rise: number, hip = false) {
   const { ux, uz, cx, cz } = o;
   const L = o.len / 2, W = o.wid / 2;
-  const P = (a, b, yy) => [cx + a * ux - b * uz, yy, cz + a * uz + b * ux];
+  const P = (a: number, b: number, yy: number) => [cx + a * ux - b * uz, yy, cz + a * uz + b * ux];
   const col = C3(colHex), side = C3(colHex, 0.8);
   const rl = hip ? Math.max(0, L - W) : L;
   const R0 = P(-rl, 0, y + rise), R1 = P(rl, 0, y + rise);
@@ -335,11 +344,11 @@ function pitched(acc, o, y, colHex, rise, hip = false) {
   face(acc, c11, c01, R0, side); face(acc, c11, R0, R1, side);
   face(acc, c10, c11, R1, side); face(acc, c01, c00, R0, side);
 }
-function sawtooth(acc, o, y, colHex) {
+function sawtooth(acc: Acc, o: Obb, y: number, colHex: number) {
   const n = Math.max(2, Math.round(o.len / 9));
   const step = o.len / n, W = o.wid / 2, rise = Math.min(4, step * 0.45);
   const { ux, uz, cx, cz } = o;
-  const P = (a, b, yy) => [cx + a * ux - b * uz, yy, cz + a * uz + b * ux];
+  const P = (a: number, b: number, yy: number) => [cx + a * ux - b * uz, yy, cz + a * uz + b * ux];
   const roof = C3(colHex), glass = C3(0x9fc4dc);
   for (let i = 0; i < n; i++) {
     const a0 = -o.len / 2 + i * step, a1 = a0 + step;
@@ -350,11 +359,11 @@ function sawtooth(acc, o, y, colHex) {
     face(acc, p1, t0, p0, C3(colHex, 0.8)); face(acc, p2, p3, t1, C3(colHex, 0.8));
   }
 }
-const shrink = (ring, f) => { let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } cx /= ring.length; cz /= ring.length; return ring.map(([x, z]) => [cx + (x - cx) * f, cz + (z - cz) * f]); };
+const shrink = (ring: Ring, f: number): Ring => { let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } cx /= ring.length; cz /= ring.length; return ring.map(([x, z]) => [cx + (x - cx) * f, cz + (z - cz) * f]); };
 
 // --- instanced details -----------------------------------------------------------------------------------
 function detailGeos() {
-  const bx = (x0, y0, z0, x1, y1, z1, c) => tint(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), c);
+  const bx = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, c: number) => tint(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), c);
   // a bay window: unit box out from the wall (+z), its glass in two storeys, painted by instance color
   // a bay window: a unit box out from the wall (+z), drawn with the facade's own painted material so
   // its windows and trim come from the texture and its paint from the instance color
@@ -372,27 +381,29 @@ function detailGeos() {
   const sign = bx(-0.5, 0, 0, 0.5, 1, 1, 0xffffff);
   return { bay, cornice, stoop, awning, tank, hvac, pagoda, sign };
 }
-function place2(g, x, y, z, rx) { g.rotateX(rx); g.translate(x, y, z); return g; }
+function place2(g: THREE.BufferGeometry, x: number, y: number, z: number, rx: number) { g.rotateX(rx); g.translate(x, y, z); return g; }
 
 // --- main ---------------------------------------------------------------------------------------------
-export function buildDressedBuildings(ctx, data, excl, streets, { isExcluded }) {
+type DetailKind = keyof ReturnType<typeof detailGeos>;
+
+export function buildDressedBuildings(ctx: CityCtx, data: CityData, excl: Exclusion[], streets: Street[], { isExcluded }: { isExcluded: (x: number, z: number, excl: Exclusion[]) => boolean }) {
   const { group, night, quality } = ctx;
   const low = quality === 'low', high = quality === 'high';
   const NEAR = low ? 900 : high ? 2600 : 1900;
   const q = data.header.quantum.building, BC = data.header.classes.building;
   const hood = neighborhoods(), street = streetIndex(streets);
-  const kinds = ['victorian', 'apartment', 'chinatown', 'curtain', 'stone', 'brick', 'stucco', 'shop', 'loading'];
+  const kinds: FacadeKind[] = ['victorian', 'apartment', 'chinatown', 'curtain', 'stone', 'brick', 'stucco', 'shop', 'loading'];
   const accs = Object.fromEntries(kinds.map((k) => [k, new Acc()]));
   const roofs = new Acc(false);
   const texs = Object.fromEntries(kinds.map((k, i) => [k, facadeTextures(k, 11 + i * 7)]));
-  const D = { bay: [], cornice: [], stoop: [], awning: [], tank: [], hvac: [], pagoda: [], sign: [] };
-  const capOn = (wx, wz) => { const dd = Math.hypot(wx, wz) || 1; return wz < -0.05 * dd || (wx < 0 && wz < 0.45 * dd); };
-  const add = (k, x, y, z, ry, sx, sy, sz, col?) => D[k].push([x, y, z, ry, sx, sy, sz, col]);
+  const D: Record<DetailKind, Inst[]> = { bay: [], cornice: [], stoop: [], awning: [], tank: [], hvac: [], pagoda: [], sign: [] };
+  const capOn = (wx: number, wz: number) => { const dd = Math.hypot(wx, wz) || 1; return wz < -0.05 * dd || (wx < 0 && wz < 0.45 * dd); };
+  const add = (k: DetailKind, x: number, y: number, z: number, ry: number, sx: number, sy: number, sz: number, col?: number) => D[k].push([x, y, z, ry, sx, sy, sz, col]);
   let built = 0;
 
   for (let i = 0; i < data.bN.length; i++) {
     const n = data.bN[i], o = data.bO[i];
-    let ring = [], cx = 0, cz = 0;
+    let ring: Ring = [], cx = 0, cz = 0;
     for (let k = 0; k < n; k++) { const x = data.bV[(o + k) * 2] * q, z = data.bV[(o + k) * 2 + 1] * q; ring.push([x, z]); cx += x; cz += z; }
     cx /= n; cz /= n;
     const d = Math.hypot(cx, cz);
@@ -435,7 +446,7 @@ export function buildDressedBuildings(ctx, data, excl, streets, { isExcluded }) 
     if (!mid && n > 4) ring = ob.ring;
 
     // the front: the side of the oriented box nearest a street
-    let front = null;
+    let front: { x: number; z: number; ox: number; oz: number; w: number; ry: number; d: number; shop: boolean } | null = null;
     if (near || style === 'victorian') {
       let best = 1e9;
       for (const s of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -449,8 +460,8 @@ export function buildDressedBuildings(ctx, data, excl, streets, { isExcluded }) 
     const shopfront = near && front && front.d < 16 && front.shop && h > 6 && h < 80 && ['victorian', 'edwardian', 'midrise', 'chinatown', 'apartment', 'stucco'].includes(style);
 
     // walls (a shop or loading band on the ground floor when it has one)
-    const paintOf = (pal) => C3(pick(pal, u3), 0.96 + u4 * 0.06);
-    let kind, col, rise = 0, roofKind = 'flat', roofCol = pick(ROOF.flat, u4);
+    const paintOf = (pal: readonly number[]) => C3(pick(pal, u3), 0.96 + u4 * 0.06);
+    let kind: FacadeKind, col: Vec, rise = 0, roofKind = 'flat', roofCol = pick(ROOF.flat, u4);
     switch (style) {
       case 'victorian': kind = 'victorian'; col = paintOf(PAL.victorian); roofKind = u1 < 0.5 ? 'gable' : 'flat'; roofCol = pick(ROOF.victorian, u4); break;
       case 'edwardian': kind = 'apartment'; col = paintOf(PAL.edwardian); break;
@@ -524,10 +535,10 @@ export function buildDressedBuildings(ctx, data, excl, streets, { isExcluded }) 
     // the street face
     if (front && near) {
       const fw = Math.min(front.w, 14);
-      const at = (s, out) => [front.x + front.ox * out - front.oz * s * 1, front.z + front.oz * out + front.ox * s * 1];
+      const at = (s: number, out: number) => [front.x + front.ox * out - front.oz * s * 1, front.z + front.oz * out + front.ox * s * 1];
       // the sideways direction along the front: perpendicular to outward
       const sx = -front.oz, sz = front.ox;
-      const along = (s, out) => [front.x + front.ox * out + sx * s, front.z + front.oz * out + sz * s];
+      const along = (s: number, out: number) => [front.x + front.ox * out + sx * s, front.z + front.oz * out + sz * s];
       void at;
       if (style === 'victorian') {
         const trim = pick(TRIM, u1 * 0.7 + u4 * 0.3);
@@ -554,7 +565,7 @@ export function buildDressedBuildings(ctx, data, excl, streets, { isExcluded }) 
   }
 
   // --- assemble --------------------------------------------------------------------------------------
-  const mk = (g, m) => { const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.userData.noOutline = true; return x; };
+  const mk = (g: THREE.BufferGeometry, m: THREE.Material) => { const x = new THREE.Mesh(g, m); x.frustumCulled = false; x.userData.noOutline = true; return x; };
   for (const k of kinds) {
     if (!accs[k].count) continue;
     const mat = paintedMaterial(texs[k]);
@@ -566,7 +577,7 @@ export function buildDressedBuildings(ctx, data, excl, streets, { isExcluded }) 
   const G = detailGeos();
   const detailMat = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradientMap() });
   let detailTris = 0;
-  for (const [k, list] of Object.entries(D)) {
+  for (const [k, list] of Object.entries(D) as [DetailKind, Inst[]][]) {
     if (!list.length) continue;
     const m = instanced(G[k], k === 'bay' ? paintedMaterial(texs.victorian) : detailMat, list);
     if (k === 'bay') night.push({ mat: m.material, max: 0.9 });

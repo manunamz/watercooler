@@ -5,20 +5,21 @@
 
 import { DOMParser } from 'linkedom';
 import { UA, fetchWithTimeout, parseMeta, readCapped } from './api.js';
+import type { Article, Edition, SocialFeed } from '../src/shared/types.js';
 
 // the feed parser expects a browser's DOMParser
-globalThis.DOMParser ??= DOMParser as any;
+globalThis.DOMParser ??= DOMParser as unknown as typeof globalThis.DOMParser;
 const { cleanText, parseFeed, presetSources, rank } = await import('../src/news/feeds.js');
 const { defaultSocial, loadSocial } = await import('../src/social/sources.js');
 
-async function getText(url, ms = 9000) {
+async function getText(url: string, ms = 9000) {
   const r = await fetchWithTimeout(url, { headers: { 'user-agent': UA, accept: 'application/rss+xml, application/atom+xml, application/json, text/xml, */*' } }, ms);
   if (!r.ok) throw new Error(`${r.status}`);
   return r.text();
 }
 
 /** Photos and summaries for the stories missing them, from each article's og: tags. */
-async function enrich(articles, deadline) {
+async function enrich(articles: Article[], deadline: number) {
   const queue = articles.filter((a) => !a.image || !a.summary || a.summary.length < 60);
   let i = 0;
   const worker = async () => {
@@ -38,12 +39,12 @@ async function enrich(articles, deadline) {
 }
 
 /** Today's paper from a preset's sources, ranked; stops filling in photos at `budgetMs`. */
-export async function buildEdition({ preset = 'us', count = 24, budgetMs = 22_000 } = {}) {
+export async function buildEdition({ preset = 'us', count = 24, budgetMs = 22_000 } = {}): Promise<Edition> {
   const started = Date.now();
   const sources = presetSources(preset);
-  const errors = [];
+  const errors: string[] = [];
   const lists = await Promise.all(sources.map(async (s) => {
-    try { return parseFeed(await getText(s.url), s); } catch (e) { errors.push(`${s.name}: ${e.message}`); return []; }
+    try { return parseFeed(await getText(s.url), s); } catch (e) { errors.push(`${s.name}: ${(e as Error).message}`); return []; }
   }));
   const items = lists.flat();
   if (!items.length) throw new Error(`no stories (${errors.join('; ')})`);
@@ -53,13 +54,13 @@ export async function buildEdition({ preset = 'us', count = 24, budgetMs = 22_00
 }
 
 /** The default social feed (Bluesky Discover, Mastodon trends), adult and graphic posts filtered out. */
-export async function buildSocial() {
+export async function buildSocial(): Promise<SocialFeed> {
   return loadSocial(defaultSocial());
 }
 
 /** Every image the current edition and feed show: the only ones the demo's image endpoint serves. */
-export function imageAllowlist(edition, social) {
-  const out = new Set();
+export function imageAllowlist(edition: Edition | null | undefined, social: SocialFeed | null | undefined) {
+  const out = new Set<string>();
   for (const a of edition?.articles || []) if (a.image) out.add(a.image);
   for (const p of social?.posts || []) { if (p.image) out.add(p.image); if (p.author?.avatar) out.add(p.author.avatar); }
   return out;

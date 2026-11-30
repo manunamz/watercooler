@@ -1,9 +1,11 @@
 // The paper as markdown: links, summaries, images as ![[wikiembeds]], and
 // :caml:: attributes for metadata.
 
-const caml = (k, v) => (v === undefined || v === null || v === '' ? '' : `:${k}:: ${String(v).replace(/\n+/g, ' ')}\n`);
+import type { Article, Edition } from '../shared/types.js';
 
-export function editionMarkdown(edition, { title = 'The Watercooler Gazette' } = {}) {
+const caml = (k: string, v: unknown) => (v === undefined || v === null || v === '' ? '' : `:${k}:: ${String(v).replace(/\n+/g, ' ')}\n`);
+
+export function editionMarkdown(edition: Edition, { title = 'The Watercooler Gazette' } = {}) {
   const d = new Date(edition.fetchedAt || Date.now());
   const day = d.toISOString().slice(0, 10);
   let md = `# ${title} — ${d.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}\n\n`;
@@ -13,10 +15,10 @@ export function editionMarkdown(edition, { title = 'The Watercooler Gazette' } =
   md += caml('stories', edition.articles.length);
   md += '\n';
 
-  const bySection = new Map();
+  const bySection = new Map<string | undefined, Article[]>();
   for (const a of edition.articles) {
     if (!bySection.has(a.section)) bySection.set(a.section, []);
-    bySection.get(a.section).push(a);
+    bySection.get(a.section)!.push(a);
   }
   const lead = edition.articles[0];
   if (lead) { md += '## Top story\n\n'; md += story(lead, '###'); }
@@ -29,7 +31,7 @@ export function editionMarkdown(edition, { title = 'The Watercooler Gazette' } =
   return md;
 }
 
-function story(a, h) {
+function story(a: Article, h: string) {
   let s = `${h} [${a.title.replace(/[[\]]/g, '')}](${a.url})\n\n`;
   s += caml('source', a.source);
   if (a.published) s += caml('published', new Date(a.published).toISOString());
@@ -45,7 +47,7 @@ function story(a, h) {
   return s;
 }
 
-export function downloadText(name, text, type = 'text/markdown') {
+export function downloadText(name: string, text: string, type = 'text/markdown') {
   const blob = new Blob([text], { type: `${type};charset=utf-8` });
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name });

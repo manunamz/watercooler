@@ -8,38 +8,70 @@ import { LOOK_OPTIONS, randomLook } from '../game/character.js';
 import { KOKORO_VOICES } from '../speech/speech.js';
 import { SKINS } from '../game/world.js';
 import { agentFromPersona, defaults } from '../settings.js';
+import type { Audio } from '../audio.js';
+import type { AgentSpec, AudioSettings, Network, Provider, Settings, SkinId, SocialSource } from '../shared/types.js';
+import type { Speech } from '../speech/speech.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const TABS = [['agents', 'Coworkers'], ['providers', 'Models'], ['news', 'News'], ['voice', 'You & voice'], ['game', 'Game']];
-const MB = (b) => (b ? `${Math.round(b / 1e6)} MB` : '');
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+const TABS: [TabId, string][] = [['agents', 'Coworkers'], ['providers', 'Models'], ['news', 'News'], ['voice', 'You & voice'], ['game', 'Game']];
+const MB = (b: number | undefined) => (b ? `${Math.round(b / 1e6)} MB` : '');
+
+export type TabId = 'agents' | 'providers' | 'news' | 'voice' | 'game';
+
+/** What changed, for main to act on. The panel has already saved it. */
+export type SettingsChange =
+  | 'close' | 'agents' | 'agents-names' | 'agents-soft' | 'providers' | 'news' | 'social' | 'skin'
+  | 'sfPhase' | 'quality' | 'audio' | 'playerMode' | 'ttsEngine' | 'sttEngine' | 'player' | 'display'
+  | 'refresh-news' | 'preview' | 'reset';
+
+export interface SettingsPanelDeps {
+  root: HTMLElement;
+  settings: () => Settings;
+  save(): void;
+  onChange(kind: SettingsChange, arg?: AgentSpec): void;
+  speech: Speech;
+  audio: Audio;
+  toast(message: string, kind?: string): void;
+}
+
+type ModelState = 'loading' | 'ok' | 'error';
+type LocalServer = Awaited<ReturnType<typeof detectLocal>>[number];
+
+/**
+ * The panel's inputs name the setting they edit (data-k, data-g, data-news and the like), so a change
+ * writes to whichever field that is.
+ */
+const setField = (obj: object, key: string, value: unknown) => { (obj as Record<string, unknown>)[key] = value; };
 
 export class SettingsPanel {
-  declare audio: any;
-  declare body: any;
-  declare local: any;
-  declare modelError: any;
-  declare modelKey: any;
-  declare modelState: any;
-  declare models: any;
-  declare newSocial: any;
-  declare onChange: any;
-  declare pendingRender: any;
-  declare probedAt: any;
-  declare probing: any;
-  declare root: any;
-  declare save: any;
-  declare settings: any;
-  declare speech: any;
-  declare tab: any;
-  declare toast: any;
-  declare typing: any;
+  root: HTMLElement;
+  settings: () => Settings;
+  save: () => void;
+  onChange: (kind: SettingsChange, arg?: AgentSpec) => void;
+  speech: Speech;
+  audio: Audio;
+  toast: (message: string, kind?: string) => void;
+  tab: TabId;
+  /** Provider id to the models it lists. */
+  models: Record<string, string[]>;
+  modelState: Record<string, ModelState>;
+  modelKey?: Record<string, string>;
+  modelError?: Record<string, string>;
+  /** Model fields switched to "Other…": 'a0', 'p2'… */
+  typing: Set<string>;
+  body: HTMLElement;
+  pendingRender?: boolean;
+  probing?: boolean;
+  probedAt?: number;
+  local?: LocalServer[];
+  newSocial?: Network;
 
-  constructor({ root, settings, save, onChange, speech, audio, toast }) {
+  constructor({ root, settings, save, onChange, speech, audio, toast }: SettingsPanelDeps) {
     this.root = root; this.settings = settings; this.save = save; this.onChange = onChange; this.speech = speech; this.audio = audio; this.toast = toast;
     this.tab = 'agents';
-    this.models = {}; // providerId -> [ids]
-    this.modelState = {}; // providerId -> 'loading' | 'ok' | 'error'
-    this.typing = new Set(); // model fields switched to "Other…": 'a0', 'p2'…
+    this.models = {};
+    this.modelState = {};
+    this.typing = new Set();
     root.innerHTML = `
       <div class="panel-backdrop" data-close></div>
       <div class="panel" role="dialog" aria-label="Settings">
@@ -47,7 +79,7 @@ export class SettingsPanel {
         <div class="body"></div>
         <footer><span class="saved">Changes save automatically.</span><button class="primary" data-close>Done</button></footer>
       </div>`;
-    this.body = root.querySelector('.body');
+    this.body = root.querySelector<HTMLElement>('.body')!;
     root.addEventListener('click', (e) => this.click(e));
     root.addEventListener('input', (e) => this.input(e));
     root.addEventListener('change', (e) => this.input(e, true));
@@ -59,15 +91,15 @@ export class SettingsPanel {
 
   get s() { return this.settings(); }
   get isOpen() { return this.root.classList.contains('open'); }
-  open(tab) { if (tab) this.tab = tab; this.root.classList.add('open'); this.render(); }
+  open(tab?: TabId) { if (tab) this.tab = tab; this.root.classList.add('open'); this.render(); }
   close() { if (!this.isOpen) return; this.root.classList.remove('open'); this.onChange('close'); }
 
-  commit(kind) { this.save(); this.onChange(kind); }
+  commit(kind: SettingsChange) { this.save(); this.onChange(kind); }
 
   render() {
     this.pendingRender = false;
-    for (const b of this.root.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
-    this.body.innerHTML = this[`tab_${this.tab}`]();
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-tab]')) b.classList.toggle('on', b.dataset.tab === this.tab);
+    this.body.innerHTML = this[`tab_${this.tab}` as const]();
     if (this.tab === 'agents' || this.tab === 'providers') {
       for (const p of this.s.providers) this.loadModels(p);
       // look for Ollama / LM Studio / llama.cpp running here (again each time Settings opens)
@@ -82,7 +114,7 @@ export class SettingsPanel {
   softRender() { if (this.editing()) this.pendingRender = true; else this.render(); }
 
   /** Fetches a provider's model list once (again after its URL or key changes), for the dropdowns. */
-  async loadModels(p, force = false) {
+  async loadModels(p: Provider, force = false) {
     if (p.type === 'mock') return;
     // a hosted provider can't list its models without a key (the known ones fill in meanwhile)
     if (!p.local && !p.apiKey && !/localhost|127\.0\.0\.1/.test(p.baseUrl || '')) return;
@@ -91,7 +123,7 @@ export class SettingsPanel {
     (this.modelKey ||= {})[p.id] = key;
     this.modelState[p.id] = 'loading';
     try { this.models[p.id] = await listModels(p); this.modelState[p.id] = 'ok'; }
-    catch (err) { this.modelState[p.id] = 'error'; this.modelError = { ...this.modelError, [p.id]: err.message }; }
+    catch (err) { this.modelState[p.id] = 'error'; this.modelError = { ...this.modelError, [p.id]: (err as Error).message }; }
     if (this.isOpen) this.softRender();
   }
 
@@ -100,10 +132,10 @@ export class SettingsPanel {
    * an id. Falls back to a text box while the list can't be had. `attrs` names the setting it edits;
    * `slot` remembers that this field was switched to typing.
    */
-  modelPicker(p, value, attrs, slot, { inherit = null } = {}) {
+  modelPicker(p: Provider | undefined, value: string | undefined, attrs: string, slot: string, { inherit = null }: { inherit?: string | null } = {}) {
     // before a provider's own list can be fetched (say, no key yet), offer the models we know it has
-    const list = this.models[p?.id]?.length ? this.models[p.id] : (KNOWN_MODELS[p?.type] || []);
-    const state = this.modelState[p?.id];
+    const list = p && this.models[p.id]?.length ? this.models[p.id] : ((p && KNOWN_MODELS[p.type]) || []);
+    const state = p && this.modelState[p.id];
     const ids = [...list];
     if (value && !ids.includes(value)) ids.unshift(value);
     if (!p || p.type === 'mock') return `<select ${attrs} disabled><option>Scripted lines</option></select>`;
@@ -128,7 +160,7 @@ export class SettingsPanel {
     const have = new Set(s.providers.map((p) => p.baseUrl));
     const found = (this.local || []).filter((l) => !have.has(l.tpl.baseUrl));
     const foundKeys = new Set(found.map((l) => l.tpl.key));
-    const provOpts = (sel) => s.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')
+    const provOpts = (sel: string) => s.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')
       + (found.length ? `<optgroup label="Found on this computer">${found.map((l) => `<option value="add:${l.tpl.key}">＋ ${esc(l.tpl.name.replace(/ \(local\)$/, ''))} · ${l.models.length} model${l.models.length === 1 ? '' : 's'}</option>`).join('')}</optgroup>` : '')
       + `<optgroup label="Add a provider">${TEMPLATES.filter((t) => !foundKeys.has(t.key) && !(t.local && have.has(t.baseUrl))).map((t) => `<option value="add:${t.key}">＋ ${esc(t.name)}${t.local ? '' : ' (needs a key)'}</option>`).join('')}</optgroup>`;
     return `
@@ -166,9 +198,9 @@ export class SettingsPanel {
   socialCard() {
     const so = this.s.social;
     const kind = this.newSocial || 'bluesky';
-    const desc = (x) => x.type === 'bluesky' ? (x.mode === 'timeline' ? `your timeline (${x.handle})` : x.mode === 'author' ? `posts by ${x.actor}` : x.feed === BSKY_DISCOVER ? 'Discover feed' : 'custom feed')
+    const desc = (x: SocialSource) => x.type === 'bluesky' ? (x.mode === 'timeline' ? `your timeline (${x.handle})` : x.mode === 'author' ? `posts by ${x.actor}` : x.feed === BSKY_DISCOVER ? 'Discover feed' : 'custom feed')
       : x.type === 'mastodon' ? `${x.mode === 'home' ? 'your home timeline' : x.mode === 'tag' ? `#${x.tag}` : x.mode === 'local' ? 'local timeline' : 'trending'} on ${x.instance}` : x.url;
-    const fields = {
+    const fields: Record<Network, string> = {
       bluesky: `<select data-ns="mode"><option value="feed">Discover (no login)</option><option value="author">One account's posts</option><option value="timeline">My timeline (app password)</option></select>
         <input data-ns="actor" placeholder="handle, e.g. nytimes.com (for one account)" spellcheck="false">
         <input data-ns="handle" placeholder="your handle (for your timeline)" spellcheck="false">
@@ -197,9 +229,9 @@ export class SettingsPanel {
 
   addSocial() {
     const kind = this.newSocial || 'bluesky';
-    const v = (k) => this.body.querySelector(`[data-ns="${k}"]`)?.value.trim() || '';
+    const v = (k: string) => this.body.querySelector<HTMLInputElement>(`[data-ns="${k}"]`)?.value.trim() || '';
     const id = `${kind}-${Date.now().toString(36)}`;
-    let src;
+    let src: Omit<SocialSource, 'enabled'>;
     if (kind === 'bluesky') {
       const mode = v('mode');
       if (mode === 'author' && !v('actor')) return this.toast?.('Which account? Type a handle.');
@@ -218,10 +250,10 @@ export class SettingsPanel {
   }
 
   /** Pick a coworker's look: anything left alone comes from their random seed (🎲 rerolls that). */
-  lookEditor(a, i) {
+  lookEditor(a: AgentSpec, i: number) {
     const L = randomLook(a.lookSeed ?? 0, a.look);
-    const sel = (k, label) => `<label class="inline">${label}<select data-a="${i}" data-look="${k}">${Object.entries(LOOK_OPTIONS[k]).map(([v, n]) => `<option value="${v}" ${v === L[k] ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
-    const swatches = (k, list) => `<span class="swatches">${list.map((c) => `<button class="swatch ${c === L[k] ? 'on' : ''}" style="--c:${c}" data-a="${i}" data-look-set="${k}" data-v="${c}" aria-label="${k} ${c}"></button>`).join('')}</span>`;
+    const sel = (k: 'eyes' | 'pupil' | 'mouth' | 'hat' | 'neck', label: string) => `<label class="inline">${label}<select data-a="${i}" data-look="${k}">${Object.entries(LOOK_OPTIONS[k]).map(([v, n]) => `<option value="${v}" ${v === L[k] ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+    const swatches = (k: 'color' | 'accent', list: string[]) => `<span class="swatches">${list.map((c) => `<button class="swatch ${c === L[k] ? 'on' : ''}" style="--c:${c}" data-a="${i}" data-look-set="${k}" data-v="${c}" aria-label="${k} ${c}"></button>`).join('')}</span>`;
     return `
           <div class="look">
             <span class="bean-chip" style="--c:${L.color}"></span>
@@ -280,7 +312,7 @@ export class SettingsPanel {
         <h4>Front page order</h4>
         <div class="grid2">
           <label>Rank by<select data-news-pick="ranker">${[...RANKERS.values()].map((r) => `<option value="${r.id}" ${r.id === (n.ranker || 'consensus') ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}<option value="custom" ${n.ranker === 'custom' ? 'selected' : ''}>Your own…</option></select>
-            <span class="muted small">${esc(n.ranker === 'custom' ? 'A ranker you write: a few lines of JavaScript that score each story.' : (RANKERS.get(n.ranker) || RANKERS.get('consensus')).blurb)}</span></label>
+            <span class="muted small">${esc(n.ranker === 'custom' ? 'A ranker you write: a few lines of JavaScript that score each story.' : (RANKERS.get(n.ranker) || RANKERS.get('consensus'))!.blurb)}</span></label>
           <label>Group the same story by<select data-news-pick="clusterer">${[...CLUSTERERS.values()].map((c) => `<option value="${c.id}" ${c.id === (n.clusterer || 'keywords') ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
         </div>
         ${n.ranker === 'custom' ? `
@@ -300,7 +332,7 @@ export class SettingsPanel {
 
   tab_voice() {
     const s = this.s, st = this.speech.status;
-    const model = (kind, label, size, desc) => {
+    const model = (kind: 'tts' | 'stt', label: string, size: string, desc: string) => {
       const state = st[kind];
       const pct = Math.round((st[`${kind}Progress`] || 0) * 100);
       return `<div class="model ${state}">
@@ -338,7 +370,7 @@ export class SettingsPanel {
 
   tab_game() {
     const s = this.s;
-    const slider = (k, label) => `<label class="inline">${label}<input type="range" min="0" max="1" step="0.05" data-audio="${k}" value="${s.audio[k]}"></label>`;
+    const slider = (k: keyof AudioSettings, label: string) => `<label class="inline">${label}<input type="range" min="0" max="1" step="0.05" data-audio="${k}" value="${s.audio[k]}"></label>`;
     return `
       <h4>Office</h4>
       <div class="skins">${Object.entries(SKINS).map(([k, v]) => `<button class="skin ${s.skin === k ? 'on' : ''}" data-act="skin" data-v="${k}"><span class="sw sw-${k}"></span><b>${esc(v.name)}</b><span>${esc(v.blurb)}</span></button>`).join('')}</div>
@@ -358,19 +390,19 @@ export class SettingsPanel {
   }
 
   // --- events ------------------------------------------------------------------
-  async click(e) {
-    const t = e.target.closest('button, [data-close], [data-tab-link]');
+  async click(e: MouseEvent) {
+    const t = (e.target as Element).closest<HTMLElement>('button, [data-close], [data-tab-link]');
     if (!t) return;
     const s = this.s;
     if (t.hasAttribute('data-close')) { this.close(); return; }
-    if (t.dataset.tab) { this.tab = t.dataset.tab; this.render(); return; }
-    if (t.dataset.tabLink) { e.preventDefault(); this.tab = t.dataset.tabLink; this.render(); return; }
-    if (t.dataset.set) { s.agents[+t.dataset.a][t.dataset.set] = t.dataset.v; this.commit('agents-soft'); this.render(); return; }
-    if (t.dataset.lookSet) { this.setLook(+t.dataset.a, t.dataset.lookSet, t.dataset.v); this.render(); return; }
-    if (t.dataset.setG) { s[t.dataset.setG] = t.dataset.v; this.commit(t.dataset.setG); this.render(); return; }
+    if (t.dataset.tab) { this.tab = t.dataset.tab as TabId; this.render(); return; }
+    if (t.dataset.tabLink) { e.preventDefault(); this.tab = t.dataset.tabLink as TabId; this.render(); return; }
+    if (t.dataset.set) { setField(s.agents[+t.dataset.a!], t.dataset.set, t.dataset.v); this.commit('agents-soft'); this.render(); return; }
+    if (t.dataset.lookSet) { this.setLook(+t.dataset.a!, t.dataset.lookSet, t.dataset.v); this.render(); return; }
+    if (t.dataset.setG) { setField(s, t.dataset.setG, t.dataset.v); this.commit(t.dataset.setG as SettingsChange); this.render(); return; }
     const act = t.dataset.act;
     if (!act) return;
-    const ai = +t.dataset.a, pi = +t.dataset.p;
+    const ai = +t.dataset.a!, pi = +t.dataset.p!;
     switch (act) {
       case 'agents+': {
         const used = new Set(s.agents.map((a) => a.persona));
@@ -387,21 +419,21 @@ export class SettingsPanel {
       case 'all-provider': {
         const p = s.providers.find((x) => x.type !== 'mock') || s.providers[0];
         const choice = prompt(`Model provider for everyone:\n${s.providers.map((x, i) => `${i + 1}. ${x.name}`).join('\n')}`, String(s.providers.indexOf(p) + 1));
-        const chosen = s.providers[(+choice || 0) - 1];
+        const chosen = s.providers[(Number(choice) || 0) - 1];
         if (chosen) { for (const a of s.agents) { a.providerId = chosen.id; a.model = ''; } this.commit('agents-soft'); this.render(); }
         break;
       }
       case 'add-social': this.addSocial(); break;
       case 'apply-ranker': {
-        const code = this.body.querySelector('[data-news-code]').value;
-        const el = this.body.querySelector('[data-ranker-status]');
+        const code = this.body.querySelector<HTMLTextAreaElement>('[data-news-code]')!.value;
+        const el = this.body.querySelector<HTMLElement>('[data-ranker-status]')!;
         try { customRanker(code); s.news.customRanker = code; this.commit('news'); el.textContent = 'Re-ranking…'; el.className = 'status ok'; }
-        catch (err) { el.textContent = `Doesn’t compile: ${err.message}`; el.className = 'status err'; }
+        catch (err) { el.textContent = `Doesn’t compile: ${(err as Error).message}`; el.className = 'status err'; }
         break;
       }
       case 'reset-ranker': s.news.customRanker = CUSTOM_EXAMPLE; this.commit('news'); this.render(); break;
-      case 'rm-social': this.s.social.sources.splice(+t.dataset.v, 1); this.commit('social'); this.render(); break;
-      case 'model-list': this.typing.delete(t.dataset.slot); this.render(); break;
+      case 'rm-social': this.s.social.sources.splice(+t.dataset.v!, 1); this.commit('social'); this.render(); break;
+      case 'model-list': this.typing.delete(t.dataset.slot!); this.render(); break;
       case 'fetch-models': {
         const p = s.providers[pi];
         this.status(p.id, 'Listing models…');
@@ -415,7 +447,7 @@ export class SettingsPanel {
         if (!p.model) { this.status(p.id, 'Pick a model first.', 'err'); break; }
         this.status(p.id, 'Testing…');
         try { const r = await testProvider(p, p.model); this.status(p.id, `Works. It said: “${r.slice(0, 60)}”`, 'ok'); }
-        catch (err) { this.status(p.id, err.message, 'err'); }
+        catch (err) { this.status(p.id, (err as Error).message, 'err'); }
         break;
       }
       case 'del-provider': {
@@ -424,27 +456,27 @@ export class SettingsPanel {
         for (const a of s.agents) if (a.providerId === p.id) a.providerId = 'demo';
         this.commit('providers'); this.render(); break;
       }
-      case 'preset': s.news.preset = t.dataset.v; s.news.sources = presetSources(t.dataset.v); s.news.ranker = PRESETS[t.dataset.v].ranker || 'consensus'; this.commit('news'); this.render(); break;
-      case 'rm-src': s.news.sources.splice(+t.dataset.v, 1); s.news.preset = 'custom'; this.commit('news'); this.render(); break;
-      case 'lib': { const l = LIBRARY.find((x) => x.id === t.dataset.v); s.news.sources.push({ ...l, enabled: true }); s.news.preset = 'custom'; this.commit('news'); this.render(); break; }
+      case 'preset': s.news.preset = t.dataset.v!; s.news.sources = presetSources(t.dataset.v!); s.news.ranker = PRESETS[t.dataset.v!].ranker || 'consensus'; this.commit('news'); this.render(); break;
+      case 'rm-src': s.news.sources.splice(+t.dataset.v!, 1); s.news.preset = 'custom'; this.commit('news'); this.render(); break;
+      case 'lib': { const l = LIBRARY.find((x) => x.id === t.dataset.v)!; s.news.sources.push({ ...l, enabled: true }); s.news.preset = 'custom'; this.commit('news'); this.render(); break; }
       case 'add-src': this.addSource(); break;
       case 'refresh-news': this.onChange('refresh-news'); break;
       case 'dl-tts': this.speech.loadTts().catch(() => {}); this.render(); break;
       case 'dl-stt': this.speech.loadStt().catch(() => {}); this.render(); break;
       case 'forget-models': if (confirm('Delete the downloaded speech models from this browser?')) { await this.speech.forget(); this.render(); } break;
-      case 'skin': s.skin = t.dataset.v; this.commit('skin'); this.render(); break;
+      case 'skin': s.skin = t.dataset.v as SkinId; this.commit('skin'); this.render(); break;
       case 'reset':
         if (confirm('Reset all settings, models and keys to defaults?')) { Object.assign(s, defaults()); this.commit('reset'); this.render(); }
         break;
     }
   }
 
-  status(id, msg, cls = '') {
-    const el = this.body.querySelector(`[data-status="${CSS.escape(id)}"]`);
+  status(id: string, msg: string, cls = '') {
+    const el = this.body.querySelector<HTMLElement>(`[data-status="${CSS.escape(id)}"]`);
     if (el) { el.textContent = msg; el.className = `status ${cls}`; }
   }
 
-  addSource(url = this.body.querySelector('[data-new-src]')?.value.trim()) {
+  addSource(url = this.body.querySelector<HTMLInputElement>('[data-new-src]')?.value.trim()) {
     if (!url) return;
     try { new URL(url); } catch { this.toast('That doesn’t look like a URL.', 'error'); return; }
     const s = this.s;
@@ -455,36 +487,37 @@ export class SettingsPanel {
     this.commit('news'); this.render();
   }
 
-  async importOpml(file) {
+  async importOpml(file: File) {
     const doc = new DOMParser().parseFromString(await file.text(), 'text/xml');
     const outlines = [...doc.querySelectorAll('outline[xmlUrl]')];
-    for (const o of outlines.slice(0, 60)) this.s.news.sources.push({ id: `opml-${Math.random().toString(36).slice(2, 8)}`, name: o.getAttribute('title') || o.getAttribute('text') || 'Feed', url: o.getAttribute('xmlUrl'), enabled: true });
+    for (const o of outlines.slice(0, 60)) this.s.news.sources.push({ id: `opml-${Math.random().toString(36).slice(2, 8)}`, name: o.getAttribute('title') || o.getAttribute('text') || 'Feed', url: o.getAttribute('xmlUrl')!, enabled: true });
     this.s.news.preset = 'custom';
     this.toast(`Imported ${outlines.length} feeds.`);
     this.commit('news'); this.render();
   }
 
-  setLook(ai, k, v) {
+  setLook(ai: number, k: string, v: string | boolean | undefined) {
     const a = this.s.agents[ai];
     a.look = { ...(a.look || {}), [k]: v };
     this.commit('agents');
   }
 
-  input(e, isChange = false) {
-    const t = e.target, s = this.s;
+  input(e: Event, isChange = false) {
+    // an input, select or textarea: all have a value, and the checkboxes and file pickers are inputs
+    const t = e.target as HTMLInputElement, s = this.s;
     if (t.tagName === 'SELECT' && t.value === '__other') {
       this.typing.add(t.dataset.a !== undefined ? `a${t.dataset.a}` : `p${t.dataset.p}`);
       this.render();
-      this.body.querySelector(`input[data-k=model][${t.dataset.a !== undefined ? `data-a="${t.dataset.a}"` : `data-p="${t.dataset.p}"`}]`)?.focus();
+      this.body.querySelector<HTMLInputElement>(`input[data-k=model][${t.dataset.a !== undefined ? `data-a="${t.dataset.a}"` : `data-p="${t.dataset.p}"`}]`)?.focus();
       return;
     }
     if (t.dataset.opml !== undefined && t.files?.[0]) { this.importOpml(t.files[0]); return; }
-    if (t.dataset.act === 'social-kind' && isChange) { this.newSocial = t.value; this.render(); return; }
+    if (t.dataset.act === 'social-kind' && isChange) { this.newSocial = t.value as Network; this.render(); return; }
     if (t.dataset.socialShow !== undefined) { s.social.show = t.checked; this.commit('social'); return; }
     if (t.dataset.socialSrc !== undefined) { s.social.sources[+t.dataset.socialSrc].enabled = t.checked; this.commit('social'); return; }
-    if (t.dataset.socialNum && isChange) { s.social[t.dataset.socialNum] = Math.max(+t.min, Math.min(+t.max, +t.value || 10)); this.commit('social'); return; }
-    if (t.dataset.look && isChange) { this.setLook(+t.dataset.a, t.dataset.look, t.value); this.render(); return; }
-    if (t.dataset.lookCheck && isChange) { this.setLook(+t.dataset.a, t.dataset.lookCheck, t.checked); return; }
+    if (t.dataset.socialNum && isChange) { setField(s.social, t.dataset.socialNum, Math.max(+t.min, Math.min(+t.max, +t.value || 10))); this.commit('social'); return; }
+    if (t.dataset.look && isChange) { this.setLook(+t.dataset.a!, t.dataset.look, t.value); this.render(); return; }
+    if (t.dataset.lookCheck && isChange) { this.setLook(+t.dataset.a!, t.dataset.lookCheck, t.checked); return; }
     if (t.dataset.a !== undefined && t.dataset.k) {
       const a = s.agents[+t.dataset.a], k = t.dataset.k;
       if (k === 'persona' && isChange) {
@@ -494,7 +527,7 @@ export class SettingsPanel {
       }
       // picked "＋ Add …" in a coworker's provider list: set it up and switch them to it
       if (k === 'providerId' && t.value.startsWith('add:')) {
-        const tpl = TEMPLATES.find((x) => x.key === t.value.slice(4));
+        const tpl = TEMPLATES.find((x) => x.key === t.value.slice(4))!;
         const local = (this.local || []).find((l) => l.tpl.key === tpl.key);
         const p = providerFrom(tpl, local?.models);
         if (local) { this.models[p.id] = local.models; this.modelState[p.id] = 'ok'; }
@@ -505,26 +538,26 @@ export class SettingsPanel {
         this.render();
         return;
       }
-      a[k] = k === 'speed' ? +t.value : t.value;
+      setField(a, k, k === 'speed' ? +t.value : t.value);
       this.commit(k === 'name' ? 'agents-names' : 'agents-soft');
       if (k === 'providerId' && isChange) this.render();
       return;
     }
     if (t.dataset.p !== undefined && t.dataset.k) {
       const p = s.providers[+t.dataset.p];
-      p[t.dataset.k] = t.value.trim();
+      setField(p, t.dataset.k, t.value.trim());
       this.commit('providers');
       if (isChange && (t.dataset.k === 'baseUrl' || t.dataset.k === 'apiKey')) this.loadModels(p);
       return;
     }
     if (t.dataset.src !== undefined) { s.news.sources[+t.dataset.src].enabled = t.checked; s.news.preset = 'custom'; this.commit('news'); return; }
-    if (t.dataset.newsPick) { s.news[t.dataset.newsPick] = t.value; this.commit('news'); this.render(); return; }
-    if (t.dataset.news) { s.news[t.dataset.news] = Math.max(+t.min || 1, Math.min(+t.max || 999, +t.value || 0)); if (isChange) this.commit('news'); return; }
-    if (t.dataset.g) { s[t.dataset.g] = t.value; this.commit('player'); return; }
-    if (t.dataset.gb) { s[t.dataset.gb] = t.checked; this.commit('display'); return; }
-    if (t.dataset.audio) { s.audio[t.dataset.audio] = +t.value; this.commit('audio'); return; }
+    if (t.dataset.newsPick) { setField(s.news, t.dataset.newsPick, t.value); this.commit('news'); this.render(); return; }
+    if (t.dataset.news) { setField(s.news, t.dataset.news, Math.max(+t.min || 1, Math.min(+t.max || 999, +t.value || 0))); if (isChange) this.commit('news'); return; }
+    if (t.dataset.g) { setField(s, t.dataset.g, t.value); this.commit('player'); return; }
+    if (t.dataset.gb) { setField(s, t.dataset.gb, t.checked); this.commit('display'); return; }
+    if (t.dataset.audio) { setField(s.audio, t.dataset.audio, +t.value); this.commit('audio'); return; }
     if (t.dataset.act === 'add-provider' && t.value) {
-      const tpl = TEMPLATES.find((x) => x.key === t.value);
+      const tpl = TEMPLATES.find((x) => x.key === t.value)!;
       s.providers.push(providerFrom(tpl, (this.local || []).find((l) => l.tpl.key === tpl.key)?.models));
       this.commit('providers'); this.render();
     }

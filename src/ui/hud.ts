@@ -1,24 +1,42 @@
 import { EMOTION_EMOJI } from '../game/emotions.js';
 import { linkMentions } from '../news/mentions.js';
 import { DEMO, demoNote } from '../demo.js';
+import type { LogEntry } from '../llm/director.js';
+import type { TabId } from './settings-panel.js';
+import type { Article, Settings } from '../shared/types.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+
+export interface HudDeps {
+  root: HTMLElement;
+  settings: () => Settings;
+  onSend(text: string): void;
+  onTyping(): void;
+  onMic(): void;
+  onPaper(): void;
+  /** Opens Settings, at a tab if given. */
+  onSettings(tab?: TabId): void;
+  onMute(muted: boolean): void;
+}
+
+export type ListenState = 'idle' | 'listening' | 'transcribing';
 
 export class Hud {
-  declare articles: any;
-  declare form: any;
-  declare hintDismissed: any;
-  declare input: any;
-  declare lines: any;
-  declare logEl: any;
-  declare mic: any;
-  declare muted: any;
-  declare onFeed: any;
-  declare onStory: any;
-  declare root: any;
-  declare settings: any;
+  root: HTMLElement;
+  settings: () => Settings;
+  lines: LogEntry[];
+  input: HTMLInputElement;
+  logEl: HTMLElement;
+  form: HTMLFormElement;
+  mic: HTMLButtonElement;
+  muted?: boolean;
+  hintDismissed = false;
+  /** Today's stories, so the log can link to them (set from main). */
+  articles?: () => Article[];
+  onStory?: (id: string) => void;
+  onFeed?: () => void;
 
-  constructor({ root, settings, onSend, onTyping, onMic, onPaper, onSettings, onMute }) {
+  constructor({ root, settings, onSend, onTyping, onMic, onPaper, onSettings, onMute }: HudDeps) {
     this.root = root; this.settings = settings;
     this.lines = [];
     root.innerHTML = `
@@ -44,25 +62,25 @@ export class Hud {
         </form>
         <div class="speak-hint"></div>
       </div>`;
-    this.input = root.querySelector('input[name=msg]');
-    this.logEl = root.querySelector('.log');
+    this.input = root.querySelector<HTMLInputElement>('input[name=msg]')!;
+    this.logEl = root.querySelector<HTMLElement>('.log')!;
     this.logEl.addEventListener('click', (e) => {
-      const m = e.target.closest('a.mention');
-      if (m) { e.preventDefault(); this.onStory?.(m.dataset.story); }
+      const m = (e.target as Element).closest<HTMLElement>('a.mention');
+      if (m) { e.preventDefault(); this.onStory?.(m.dataset.story!); }
     });
-    this.form = root.querySelector('form');
-    this.mic = root.querySelector('[data-mic]');
+    this.form = root.querySelector('form')!;
+    this.mic = root.querySelector<HTMLButtonElement>('[data-mic]')!;
     this.form.addEventListener('submit', (e) => { e.preventDefault(); const v = this.input.value.trim(); if (v) { onSend(v); this.input.value = ''; } });
     this.input.addEventListener('input', () => onTyping());
     root.addEventListener('click', (e) => {
-      const t = e.target.closest('button');
+      const t = (e.target as Element).closest('button');
       if (!t) return;
       if (t.hasAttribute('data-paper')) onPaper();
       if (t.hasAttribute('data-log')) this.toggleLog();
       if (t.hasAttribute('data-feed')) this.onFeed?.();
       if (t.hasAttribute('data-settings')) onSettings();
       if (t.hasAttribute('data-connect')) onSettings('providers');
-      if (t.hasAttribute('data-dismiss')) { root.querySelector('.demo-hint').hidden = true; this.hintDismissed = true; }
+      if (t.hasAttribute('data-dismiss')) { root.querySelector<HTMLElement>('.demo-hint')!.hidden = true; this.hintDismissed = true; }
       if (t.hasAttribute('data-mute')) { this.muted = !this.muted; t.textContent = this.muted ? '🔇' : '🔊'; onMute(this.muted); }
       if (t.hasAttribute('data-mic')) onMic();
       if (t.dataset.chip) { onSend(t.dataset.chip); }
@@ -72,18 +90,18 @@ export class Hud {
   }
 
   tick() {
-    this.root.querySelector('.clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    this.root.querySelector('.clock')!.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
-  setNewsStatus(t) { this.root.querySelector('.news-status').textContent = t; }
+  setNewsStatus(t: string) { this.root.querySelector('.news-status')!.textContent = t; }
 
-  setMode(mode) {
+  setMode(mode: Settings['playerMode']) {
     this.root.classList.toggle('speech-mode', mode === 'speech');
     this.input.placeholder = mode === 'speech' ? 'Or type here…' : 'Say something… (@name, a few @names, or @all)';
-    this.root.querySelector('.speak-hint').textContent = mode === 'speech' ? 'Click the mic or hold V, talk, then pause.' : '';
+    this.root.querySelector('.speak-hint')!.textContent = mode === 'speech' ? 'Click the mic or hold V, talk, then pause.' : '';
   }
 
-  setListening(state, level = 0) {
+  setListening(state: ListenState, level = 0) {
     this.mic.classList.toggle('on', state === 'listening');
     this.mic.classList.toggle('busy', state === 'transcribing');
     this.mic.style.setProperty('--lvl', level.toFixed(2));
@@ -92,15 +110,15 @@ export class Hud {
     else this.setMode(this.settings().playerMode);
   }
 
-  setInterim(text) { this.input.value = text; }
+  setInterim(text: string) { this.input.value = text; }
 
-  setDemoHint(show) { this.root.querySelector('.demo-hint').hidden = !show || this.hintDismissed; }
+  setDemoHint(show: boolean) { this.root.querySelector<HTMLElement>('.demo-hint')!.hidden = !show || this.hintDismissed; }
 
-  setSuggestions(articles) {
-    const chips = this.root.querySelector('.chips');
+  setSuggestions(articles: Article[]) {
+    const chips = this.root.querySelector('.chips')!;
     if (!articles?.length) { chips.innerHTML = ''; return; }
     const top = articles[0];
-    const short = (t) => (t.length > 60 ? `${t.slice(0, 58)}…` : t);
+    const short = (t: string) => (t.length > 60 ? `${t.slice(0, 58)}…` : t);
     const ideas = [
       `What does everyone think about “${short(top.title)}”?`,
       'Anything good in the news today?',
@@ -110,13 +128,13 @@ export class Hud {
     chips.innerHTML = ideas.map((i) => `<button data-chip="${esc(i)}">${esc(i)}</button>`).join('');
   }
 
-  hideSuggestions() { this.root.querySelector('.chips').classList.add('used'); }
+  hideSuggestions() { this.root.querySelector('.chips')!.classList.add('used'); }
 
   /**
    * Points the message at a coworker by its leading @mentions: a click swaps them for `@name`,
    * shift+click adds `@name` to them (so you can talk to several). What you've typed stays.
    */
-  address(name, stack = false) {
+  address(name: string, stack = false) {
     const v = this.input.value;
     const tag = `@${name}`;
     const lead = v.match(/^\s*((?:@[^\s,]+[\s,]*)+)/);
@@ -126,12 +144,12 @@ export class Hud {
     this.prefill(`${tags.join(' ')} ${rest}`);
   }
 
-  prefill(text) { this.input.value = text; this.input.focus(); this.input.setSelectionRange(text.length, text.length); }
+  prefill(text: string) { this.input.value = text; this.input.focus(); this.input.setSelectionRange(text.length, text.length); }
   focusInput() { this.input.focus(); }
 
-  toggleLog(force?) { this.logEl.classList.toggle('open', force ?? !this.logEl.classList.contains('open')); }
+  toggleLog(force?: boolean) { this.logEl.classList.toggle('open', force ?? !this.logEl.classList.contains('open')); }
 
-  addLine(entry) {
+  addLine(entry: LogEntry) {
     this.lines.push(entry);
     const s = this.settings();
     const li = document.createElement('li');
@@ -140,17 +158,17 @@ export class Hud {
     li.innerHTML = `<div class="who"><b>${esc(entry.name)}</b>${entry.emotion && entry.who !== 'player' ? ` <span class="emo">${EMOTION_EMOJI[entry.emotion] || ''} ${esc(entry.emotion)}</span>` : ''}<time>${time}</time></div>
       ${entry.thought && s.showThoughts ? `<div class="thought">💭 ${esc(entry.thought)}</div>` : ''}
       <div class="said">${entry.who === 'player' ? esc(entry.text) : linkMentions(entry.text, this.articles?.() || [])}</div>`;
-    const ol = this.logEl.querySelector('ol');
+    const ol = this.logEl.querySelector('ol')!;
     ol.appendChild(li);
-    while (ol.children.length > 200) ol.firstChild.remove();
+    while (ol.children.length > 200) ol.firstElementChild!.remove();
     ol.scrollTop = ol.scrollHeight;
     if (entry.who === 'player') this.hideSuggestions();
   }
 
-  toast(msg, kind = 'info', ms = kind === 'error' ? 8000 : 4000) {
-    const box = this.root.querySelector('.toasts');
+  toast(msg: string, kind = 'info', ms = kind === 'error' ? 8000 : 4000) {
+    const box = this.root.querySelector('.toasts')!;
     // don't stack the same message
-    for (const el of box.children) if (el.dataset.msg === msg) return;
+    for (const el of box.children) if ((el as HTMLElement).dataset.msg === msg) return;
     const el = document.createElement('div');
     el.className = `toast ${kind}`; el.dataset.msg = msg; el.textContent = msg;
     el.addEventListener('click', () => el.remove());

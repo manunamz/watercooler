@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { box, canvasTexture, clamp, cyl, lerp, merged, place, radialSprite, rng, tint, vc } from '../../util.js';
 import { SEA } from './geo.js';
 import { wake } from './sky.js';
+import type { Rng } from './kit.js';
+import type { Quality } from '../../../shared/types.js';
 
 export const GG_RED = 0xd24a30;
 
@@ -73,7 +75,7 @@ export function transamerica() {
   return g;
 }
 
-export function coitTower(base) {
+export function coitTower(base: THREE.Vector3) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0xf2e8d6, roughness: 0.7 });
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 7.4, 64, 24), mat);
@@ -92,7 +94,7 @@ export function coitTower(base) {
   return g;
 }
 
-export function ferryBuilding(base) {
+export function ferryBuilding(base: THREE.Vector3) {
   const g = new THREE.Group();
   const facade = canvasTexture(512, 64, (c, w, h) => {
     c.fillStyle = '#efe2c8'; c.fillRect(0, 0, w, h);
@@ -123,7 +125,12 @@ export function ferryBuilding(base) {
 }
 
 // A suspension bridge between two tower points on the water.
-export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR, suspenderEvery = 18, cars = 0 }) {
+/** Where a suspension bridge's towers stand and how it's drawn: the Golden Gate's art deco or the Bay Bridge's X-braced towers. */
+export interface SpanSpec {
+  a: THREE.Vector3; b: THREE.Vector3; towerH: number; deckY: number; color: THREE.ColorRepresentation;
+  towerStyle: 'deco' | 'x'; cableR: number; suspenderEvery?: number; cars?: number;
+}
+export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR, suspenderEvery = 18, cars = 0 }: SpanSpec) {
   const g = new THREE.Group();
   const dir = new THREE.Vector3().subVectors(b, a); const len = dir.length(); dir.normalize();
   const side = new THREE.Vector3(-dir.z, 0, dir.x);
@@ -135,12 +142,12 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
   deck.position.copy(a).addScaledVector(dir, len / 2); deck.position.y = deckY;
   deck.rotation.y = Math.atan2(dir.x, dir.z);
   g.add(deck);
-  const deckLamps = [];
+  const deckLamps: THREE.Vector3[] = [];
   if (towerStyle === 'deco') {
     // a darker stiffening truss under the roadway, white-ish rails and lamp posts on top
     const truss = new THREE.Mesh(new THREE.BoxGeometry(deckW - 2, 8, len + 400), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).offsetHSL(0, 0, -0.12), roughness: 0.7 }));
     truss.position.copy(deck.position); truss.position.y -= 7.5; truss.rotation.copy(deck.rotation); g.add(truss);
-    const rails = [];
+    const rails: THREE.BufferGeometry[] = [];
     for (const sd of [-1, 1]) {
       const rail = new THREE.BoxGeometry(1.2, 2.2, len + 400); place(rail, deck.position.x + side.x * sd * (deckW / 2 - 0.6), deckY + 4.6, deck.position.z + side.z * sd * (deckW / 2 - 0.6), 0, deck.rotation.y, 0); rails.push(tint(rail, color));
       for (let u = -0.2; u <= 1.2; u += 0.035) {
@@ -151,7 +158,7 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
     }
     g.add(merged(rails, vc({ roughness: 0.6 }), { cast: false, receive: false }));
   }
-  const towers = [];
+  const towers: THREE.Group[] = [];
   for (const p of [a, b]) {
     const t = new THREE.Group();
     t.position.set(p.x, SEA, p.z); t.rotation.y = Math.atan2(dir.x, dir.z) + Math.PI / 2;
@@ -197,10 +204,10 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
   // cables: main span sags between tower tops, side spans fall to the anchorages
   const topY = towerH;
   const cableMat = new THREE.MeshStandardMaterial({ color, roughness: 0.5, emissive: 0xffffff, emissiveIntensity: 0 });
-  const sus = [];
-  const lights = [];
+  const sus: number[] = [];
+  const lights: THREE.Vector3[] = [];
   for (const s of [-1, 1]) {
-    const pts = [];
+    const pts: THREE.Vector3[] = [];
     const off = side.clone().multiplyScalar(s * (deckW / 2 + 1));
     const ext = 0.38;
     for (let i = -10; i <= 50; i++) {
@@ -240,7 +247,7 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
   return g;
 }
 
-export function sailboat(r) {
+export function sailboat(r: Rng) {
   const g = new THREE.Group();
   g.add(wake(26, 7));
   const hull = new THREE.Mesh(new THREE.CapsuleGeometry(1.4, 7, 4, 8), new THREE.MeshStandardMaterial({ color: r.pick([0xffffff, 0xf4efe6, 0x2a4a7a, 0xb8332e]), roughness: 0.5 }));
@@ -268,13 +275,13 @@ export function ferryBoat() {
   return g;
 }
 
-export function containerShip(r) {
+export function containerShip(r: Rng) {
   const g = new THREE.Group();
   const hull = new THREE.Mesh(new THREE.BoxGeometry(32, 12, 220), new THREE.MeshStandardMaterial({ color: 0x2a3440, roughness: 0.6 }));
   hull.position.y = 2; g.add(hull);
   const red = new THREE.Mesh(new THREE.BoxGeometry(32.2, 3, 220.2), new THREE.MeshStandardMaterial({ color: 0x9a2a22 }));
   red.position.y = -2.5; g.add(red);
-  const cont = [];
+  const cont: THREE.BufferGeometry[] = [];
   for (let z = -90; z < 80; z += 14) for (let x = -12; x <= 12; x += 6) cont.push(box(5.6, 2.6 * r.int(2, 4), 12.5, r.pick([0xb8332e, 0x2a6aa8, 0xe8a030, 0x3a8a5a, 0xd8d0c0, 0x6a4a8a]), x, 8, z));
   g.add(merged(cont, vc({ roughness: 0.8 }), { cast: false, receive: false }));
   const bridge = new THREE.Mesh(new THREE.BoxGeometry(30, 18, 14), new THREE.MeshStandardMaterial({ color: 0xf0ece4 }));
@@ -304,8 +311,8 @@ export function gull() {
   return g;
 }
 
-export function buildClouds(r, quality) {
-  const geos = [];
+export function buildClouds(r: Rng, quality: Quality) {
+  const geos: THREE.BufferGeometry[] = [];
   const n = quality === 'low' ? 10 : 18;
   for (let i = 0; i < n; i++) {
     // mostly out ahead (north, -z), a few behind
@@ -325,6 +332,7 @@ export function buildClouds(r, quality) {
     place(base, cx, cy - sc * 0.05, cz, 0, -a, 0, 1, 1, 0.55);
     geos.push(base);
   }
-  return merged(geos, vc({ roughness: 1, fog: false }), { cast: false, receive: false });
+  // there are always clouds, so this is a mesh, never merged's empty group
+  return merged(geos, vc({ roughness: 1, fog: false }), { cast: false, receive: false }) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 }
 

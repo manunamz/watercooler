@@ -8,39 +8,56 @@
 // gets the cluster's items and returns a number; the edition-building around it (lead story,
 // "also covered by", sections) stays the same whatever ranks it.
 
-/**
- * @typedef {object} FeedItem
- * @property {string} title
- * @property {string} url
- * @property {string} [summary]
- * @property {string} [image]
- * @property {number} [published]  ms since epoch, 0 if unknown
- * @property {number} [rank]       position in its own feed, 0 = top
- * @property {string} source       outlet name
- * @property {boolean} [signal]    from a ranking-signal source (Google News): votes, but never the lead
- * @property {number} [points]     Hacker News points
- *
- * @typedef {{ items: FeedItem[] }} Cluster
- *
- * @typedef {object} Clusterer
- * @property {string} id
- * @property {string} name
- * @property {(items: FeedItem[], opts?: object) => Cluster[] | Promise<Cluster[]>} cluster
- *
- * @typedef {object} Ranker
- * @property {string} id
- * @property {string} name
- * @property {string} blurb        one line for the settings panel
- * @property {(c: Cluster, ctx: { now: number }) => number} score
- */
+import type { Article, FeedItem } from '../shared/types.js';
 
-/** @type {Map<string, Clusterer>} */
-export const CLUSTERERS = new Map();
-/** @type {Map<string, Ranker>} */
-export const RANKERS = new Map();
+/** One story across outlets: every outlet's version of it. Keyword clusters keep their tokens too. */
+export interface Cluster {
+  items: FeedItem[];
+  tok?: string[];
+}
 
-export function registerClusterer(c) { CLUSTERERS.set(c.id, c); }
-export function registerRanker(r) { RANKERS.set(r.id, r); }
+export interface Clusterer {
+  id: string;
+  name: string;
+  cluster(items: FeedItem[], opts?: { threshold?: number }): Cluster[] | Promise<Cluster[]>;
+}
+
+/** What a ranker knows besides the cluster it's scoring. */
+export interface RankContext {
+  now: number;
+  /** How many outlets (not counting ranking signals) the paper is drawn from. */
+  sourceCount: number;
+  affinity: Record<string, number>;
+  sectionOf?: (c: Cluster) => string;
+  /** The average placement across clusters, for the Bayesian average. */
+  meanPlacement?: number;
+}
+
+export interface Ranker {
+  id: string;
+  name: string;
+  /** One line for the settings panel. */
+  blurb: string;
+  score(c: Cluster, ctx: RankContext): number;
+}
+
+export interface RankOptions {
+  count?: number;
+  ranker?: string;
+  clusterer?: string;
+  now?: number;
+  affinity?: Record<string, number>;
+  sectionOf?: (c: Cluster) => string;
+  /** The code of a ranker you wrote, used when `ranker` is 'custom'. */
+  custom?: string;
+  onError?: (e: Error) => void;
+}
+
+export const CLUSTERERS = new Map<string, Clusterer>();
+export const RANKERS = new Map<string, Ranker>();
+
+export function registerClusterer(c: Clusterer) { CLUSTERERS.set(c.id, c); }
+export function registerRanker(r: Ranker) { RANKERS.set(r.id, r); }
 
 // --- clustering ----------------------------------------------------------------------------------
 
@@ -51,7 +68,7 @@ export function tokens(title: string): string[] {
     .filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, '')))];
 }
 
-function overlap(a, b) {
+function overlap(a: string[], b: string[]) {
   if (!a.length || !b.length) return 0;
   const set = new Set(a);
   let inter = 0;
@@ -64,12 +81,12 @@ registerClusterer({
   id: 'keywords',
   name: 'Headline keywords',
   cluster(items, { threshold = 0.42 } = {}) {
-    const clusters = [];
+    const clusters: (Cluster & { tok: string[] })[] = [];
     // real outlets first, newest first, so a signal item joins a story instead of starting one
-    const sorted = [...items].sort((a, b) => (a.signal - b.signal) || ((b.published || 0) - (a.published || 0)));
+    const sorted = [...items].sort((a, b) => (+!!a.signal - +!!b.signal) || ((b.published || 0) - (a.published || 0)));
     for (const it of sorted) {
       const tok = tokens(it.title);
-      let best = null, bestS = 0;
+      let best: (Cluster & { tok: string[] }) | null = null, bestS = 0;
       for (const c of clusters) {
         const s = overlap(tok, c.tok);
         if (s > bestS) { bestS = s; best = c; }
@@ -86,12 +103,12 @@ registerClusterer({ id: 'none', name: 'None', cluster: (items) => items.map((it)
 
 // --- ranking -------------------------------------------------------------------------------------
 
-const hoursOld = (c, now) => {
+const hoursOld = (c: Cluster, now: number) => {
   const newest = Math.max(...c.items.map((i) => i.published || 0));
   return newest ? Math.max(0, (now - newest) / 3600_000) : 24;
 };
-const real = (c) => c.items.filter((i) => !i.signal);
-const outlets = (c) => new Set(c.items.map((i) => i.source)).size;
+const real = (c: Cluster) => c.items.filter((i) => !i.signal);
+const outlets = (c: Cluster) => new Set(c.items.map((i) => i.source)).size;
 
 registerRanker({
   id: 'consensus',
@@ -102,7 +119,7 @@ registerRanker({
     const topRank = Math.min(...real(c).map((i) => i.rank ?? 30), 30);
     const hn = c.items.find((i) => i.points);
     let s = outlets(c) * 3 + (g ? Math.max(0, 40 - g.rank) / 8 : 0) + Math.max(0, 30 - hoursOld(c, now)) / 6 + Math.max(0, 15 - topRank) / 6;
-    if (hn) s += Math.log10(1 + hn.points) * 3;
+    if (hn) s += Math.log10(1 + hn.points!) * 3;
     // stories only Google lists go after every story a chosen outlet ran
     if (!real(c).length) s -= 100;
     return s;
@@ -115,7 +132,7 @@ registerRanker({
   blurb: 'Hacker News’ gravity formula: votes (points, or outlets) decaying with age.',
   score(c, { now }) {
     const hn = c.items.find((i) => i.points);
-    const votes = hn ? hn.points : outlets(c) * 25;
+    const votes = hn ? hn.points! : outlets(c) * 25;
     return (votes - 1) / Math.pow(hoursOld(c, now) + 2, 1.8);
   },
 });
@@ -129,8 +146,8 @@ registerRanker({
 
 // The well-known public formulas. "Votes" are Hacker News points where a story has them, else the
 // number of outlets running it (each outlet's choice to run a story is a vote for it).
-const votes = (c) => { const hn = c.items.find((i) => i.points); return hn ? hn.points : outlets(c) * 25; };
-const comments = (c) => c.items.reduce((n, i) => n + (i.commentCount || 0), 0);
+const votes = (c: Cluster) => { const hn = c.items.find((i) => i.points); return hn ? hn.points! : outlets(c) * 25; };
+const comments = (c: Cluster) => c.items.reduce((n, i) => n + (i.commentCount || 0), 0);
 
 registerRanker({
   id: 'reddit',
@@ -147,7 +164,7 @@ registerRanker({
 });
 
 /** Lower bound of the Wilson score interval for `pos` of `n` (z = 1.96, 95%). */
-export function wilson(pos, n, z = 1.96) {
+export function wilson(pos: number, n: number, z = 1.96) {
   if (!n) return 0;
   const p = pos / n;
   return (p + (z * z) / (2 * n) - z * Math.sqrt((p * (1 - p) + (z * z) / (4 * n)) / n)) / (1 + (z * z) / n);
@@ -184,7 +201,7 @@ registerRanker({
   blurb: 'Facebook’s early EdgeRank: affinity × weight × time decay, where affinity is the sections you bring up and open.',
   score(c, { now, affinity = {}, sectionOf }) {
     const sec = sectionOf?.(c) || '';
-    const total = (Object.values(affinity) as number[]).reduce((a, b) => a + b, 0);
+    const total = Object.values(affinity).reduce((a, b) => a + b, 0);
     const aff = 1 + (total ? (affinity[sec] || 0) / total : 0) * 3;
     const weight = outlets(c) + (c.items.some((i) => i.image) ? 0.5 : 0);
     return aff * weight / (1 + hoursOld(c, now) / 12);
@@ -204,7 +221,7 @@ const fresh = Math.exp(-h.hoursOld(c, ctx.now) / 8);
 return h.outlets(c) * 2 + fresh * 5;`;
 
 /** Compiles a ranker you wrote (a function body of c, ctx and h); throws if it doesn't compile. */
-export function customRanker(code) {
+export function customRanker(code: string): Ranker {
   // it's your code, in your browser, like a userscript
   const fn = new Function('c', 'ctx', 'h', code);
   return {
@@ -216,7 +233,7 @@ export function customRanker(code) {
 // --- the pipeline ----------------------------------------------------------------------------------
 
 /** Turns a cluster into an article: the lead version, the others as "also covered by". */
-export function toArticle(c, score) {
+export function toArticle(c: Cluster, score: number): Article & { score: number } {
   const r = real(c);
   const pool = r.length ? r : c.items;
   const lead = [...pool].sort((a, b) => (+!!b.image - +!!a.image) || ((b.summary || '').length - (a.summary || '').length))[0];
@@ -241,20 +258,20 @@ export function toArticle(c, score) {
  * Clusters and scores the items. `custom` is the code of a ranker you wrote (used when `ranker` is
  * 'custom'); if it fails, the paper falls back to Coverage and `onError` hears why.
  */
-export async function rankItems(items, { count = 24, ranker = 'consensus', clusterer = 'keywords', now = Date.now(), affinity = {}, sectionOf, custom, onError }: any = {}) {
-  const C = CLUSTERERS.get(clusterer) || CLUSTERERS.get('keywords');
-  let R = RANKERS.get(ranker) || RANKERS.get('consensus');
+export async function rankItems(items: FeedItem[], { count = 24, ranker = 'consensus', clusterer = 'keywords', now = Date.now(), affinity = {}, sectionOf, custom, onError }: RankOptions = {}): Promise<Article[]> {
+  const C = CLUSTERERS.get(clusterer) || CLUSTERERS.get('keywords')!;
+  let R = RANKERS.get(ranker) || RANKERS.get('consensus')!;
   if (ranker === 'custom') {
-    try { R = customRanker(custom || CUSTOM_EXAMPLE); } catch (e) { onError?.(e); R = RANKERS.get('consensus'); }
+    try { R = customRanker(custom || CUSTOM_EXAMPLE); } catch (e) { onError?.(e as Error); R = RANKERS.get('consensus')!; }
   }
   const clusters = await C.cluster(items);
-  const ctx: any = {
+  const ctx: RankContext = {
     now, affinity, sectionOf,
     sourceCount: new Set(items.filter((i) => !i.signal).map((i) => i.source)).size,
   };
   ctx.meanPlacement = clusters.reduce((n, c) => n + real(c).reduce((m, i) => m + Math.max(0, 1 - (i.rank ?? 30) / 30), 0) / Math.max(real(c).length, 1), 0) / Math.max(clusters.length, 1);
-  const score = (c) => {
-    try { return R.score(c, ctx); } catch (e) { onError?.(e); R = RANKERS.get('consensus'); return R.score(c, ctx); }
+  const score = (c: Cluster) => {
+    try { return R.score(c, ctx); } catch (e) { onError?.(e as Error); R = RANKERS.get('consensus')!; return R.score(c, ctx); }
   };
   return clusters
     .map((c) => toArticle(c, score(c)))
@@ -262,7 +279,7 @@ export async function rankItems(items, { count = 24, ranker = 'consensus', clust
     .slice(0, count);
 }
 
-function hashId(s) {
+function hashId(s: string) {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
   return h.toString(36);

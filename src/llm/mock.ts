@@ -2,10 +2,11 @@
 // Output uses the same FEEL / THINK / SAY format the real models are asked for.
 
 import { reactTo } from '../game/emotions.js';
+import type { AgentSpec, Article } from '../shared/types.js';
 
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
 
-const TAKES = {
+const TAKES: Record<string, string[]> = {
   concerned: ['That’s rough. I hope the people involved are okay.', 'Yeah, that one sat with me this morning.', 'It’s a lot, honestly.'],
   worried: ['That kind of thing makes me nervous, not gonna lie.', 'I keep wondering who’s next.', 'I didn’t sleep great after reading that.'],
   skeptical: ['I’ll believe it when I see the details.', 'Headline sounds bigger than the story, I bet.', 'Feels like we’re only getting half of it.'],
@@ -26,18 +27,29 @@ const THOUGHTS = [
 
 const ACKS = ['Ha, fair.', 'Yeah, I hear you.', 'Hm, maybe.', 'Totally.', 'Right?', 'Okay, but', 'See, that’s the thing.', 'Honestly,'];
 
-function shortTitle(t) {
+function shortTitle(t: string | undefined) {
   const words = String(t || 'that story').split(/\s+/);
   return words.length > 10 ? `${words.slice(0, 10).join(' ')}…` : words.join(' ');
 }
 
-export function mockReply({ persona, kind, topic, lastLine, player, label, fine }) {
+/** What a demo line is about: who says it, what kind of turn, and what was said last. */
+export interface MockOptions {
+  persona: Pick<AgentSpec, 'temperament' | 'quips'>;
+  kind: string;
+  topic?: Pick<Article, 'title'> | null;
+  lastLine?: { name: string; text: string };
+  player: string;
+  label?: string;
+  fine: boolean;
+}
+
+export function mockReply({ persona, kind, topic, lastLine, player, label, fine }: MockOptions) {
   const base = reactTo(`${topic?.title || ''} ${lastLine?.text || ''}`, persona.temperament);
-  let emotion = TAKES[base.emotion] ? base.emotion : pick(['thoughtful', 'skeptical', 'concerned', 'amused', 'curious']);
+  let emotion: string = TAKES[base.emotion] ? base.emotion : pick(['thoughtful', 'skeptical', 'concerned', 'amused', 'curious']);
   if (fine && Math.random() < 0.35) emotion = 'calm';
   const take = pick(TAKES[emotion]);
   const quip = Math.random() < 0.45 && persona.quips?.length ? ` ${pick(persona.quips)}` : '';
-  let say;
+  let say: string;
   if (kind === 'event') {
     say = pick([`Did... did anyone else just see ${label} in the water cooler?`, `Okay, I’m not drinking from that today. That was ${label}.`, `So we’re all just going to ignore ${label}? Cool. Cool cool cool.`]);
     emotion = pick(['surprised', 'amused', 'confused']);
@@ -55,7 +67,7 @@ export function mockReply({ persona, kind, topic, lastLine, player, label, fine 
   return `FEEL: ${emotion} ${intensity}\nTHINK: ${pick(THOUGHTS)}\nSAY: ${say.replace(/\s+/g, ' ').trim()}`;
 }
 
-export async function* streamMock(text, signal) {
+export async function* streamMock(text: string, signal?: AbortSignal): AsyncGenerator<string> {
   await new Promise((r) => setTimeout(r, 500 + Math.random() * 900));
   for (let i = 0; i < text.length; i += 4) {
     if (signal?.aborted) return;

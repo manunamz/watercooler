@@ -8,7 +8,7 @@ import { buildEdition, buildSocial } from '../../server/pipeline.js';
 export async function refresh() {
   const store = getStore('watercooler');
   const [edition, social] = await Promise.allSettled([buildEdition({ budgetMs: 20_000 }), buildSocial()]);
-  const done: any = {};
+  const done: Record<string, number | string> = {};
   if (edition.status === 'fulfilled') { await store.setJSON('edition', edition.value); done.edition = edition.value.articles.length; }
   else done.editionError = String(edition.reason?.message || edition.reason);
   if (social.status === 'fulfilled' && social.value.posts.length) { await store.setJSON('social', social.value); done.social = social.value.posts.length; }

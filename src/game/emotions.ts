@@ -9,6 +9,32 @@
 // blush, sweat: overlays; gaze: 'away' | 'down' | 'up' looks away from the speaker
 // pose: arm pose while feeling it
 
+import type { Temperament } from '../shared/types.js';
+
+/** A face's offsets from neutral (see the list above). */
+export interface FaceTargets {
+  browIn?: number;
+  browOut?: number;
+  browAsym?: number;
+  lidUp?: number;
+  lidLow?: number;
+  smile?: number;
+  open?: number;
+  width?: number;
+  mouthAsym?: number;
+  tilt?: number;
+  nod?: number;
+  lean?: number;
+  blush?: number;
+  blushColor?: 'red';
+  sweat?: number;
+  gaze?: 'away' | 'down' | 'up';
+  pose?: Pose;
+}
+
+/** How the arms are held. */
+export type Pose = 'cup' | 'talk' | 'gesture' | 'chin' | 'crossed' | 'shrug' | 'fidget' | 'sip';
+
 export const EMOTIONS = {
   neutral: {},
   happy: { smile: 0.8, lidLow: 0.35, browIn: 0.1, browOut: 0.15, blush: 0.15, nod: -0.05 },
@@ -30,17 +56,21 @@ export const EMOTIONS = {
   confused: { browAsym: 0.7, browIn: 0.4, open: 0.12, tilt: 0.28, mouthAsym: 0.35, pose: 'shrug' },
   hopeful: { browIn: 0.5, browOut: 0.1, smile: 0.4, lidUp: -0.1, nod: -0.08 },
   calm: { smile: 0.45, lidUp: 0.3, browIn: 0.1, browOut: 0.05 },
-};
+} satisfies Record<string, FaceTargets>;
 
-export const EMOTION_NAMES = Object.keys(EMOTIONS).filter((e) => e !== 'neutral');
+export type Emotion = keyof typeof EMOTIONS;
 
-export const EMOTION_EMOJI = {
+const isEmotion = (w: string): w is Emotion => w in EMOTIONS;
+
+export const EMOTION_NAMES = (Object.keys(EMOTIONS) as Emotion[]).filter((e) => e !== 'neutral');
+
+export const EMOTION_EMOJI: Record<Emotion, string> = {
   neutral: '😐', happy: '😊', amused: '😄', excited: '🤩', curious: '🤔', thoughtful: '💭', skeptical: '🤨',
   concerned: '😟', worried: '😰', sad: '😢', angry: '😠', disgusted: '🤢', surprised: '😮', shocked: '😱',
   embarrassed: '😳', smug: '😏', bored: '🥱', confused: '😕', hopeful: '🙂', calm: '🙂',
 };
 
-const ALIASES = {
+const ALIASES: Record<string, Emotion> = {
   joy: 'happy', glad: 'happy', pleased: 'happy', delighted: 'happy', content: 'calm', relaxed: 'calm', fine: 'calm',
   laughing: 'amused', entertained: 'amused', thrilled: 'excited', enthusiastic: 'excited', interested: 'curious',
   intrigued: 'curious', pensive: 'thoughtful', reflective: 'thoughtful', doubtful: 'skeptical', unconvinced: 'skeptical',
@@ -52,11 +82,11 @@ const ALIASES = {
   perplexed: 'confused', optimistic: 'hopeful', wistful: 'hopeful', sympathetic: 'concerned', empathetic: 'concerned',
 };
 
-export function normalizeEmotion(raw) {
+export function normalizeEmotion(raw: unknown): Emotion {
   const w = String(raw || '').toLowerCase().replace(/[^a-z]/g, '');
-  if (EMOTIONS[w]) return w;
+  if (isEmotion(w)) return w;
   if (ALIASES[w]) return ALIASES[w];
-  for (const k of Object.keys(EMOTIONS)) if (w.startsWith(k.slice(0, 5))) return k;
+  for (const k of Object.keys(EMOTIONS) as Emotion[]) if (w.startsWith(k.slice(0, 5))) return k;
   for (const [k, v] of Object.entries(ALIASES)) if (w.startsWith(k.slice(0, 5))) return v;
   return 'neutral';
 }
@@ -71,11 +101,11 @@ const LEX = {
   joke: /(haha|lol|😂|kidding|joke|\bjk\b)/gi,
 };
 
-export function reactTo(text, temperament: any = {}) {
-  const count = (re) => (text.match(re) || []).length;
+export function reactTo(text: string, temperament: Temperament = {}): { emotion: Emotion; intensity: number } {
+  const count = (re: RegExp) => (text.match(re) || []).length;
   const pos = count(LEX.pos), neg = count(LEX.neg), anger = count(LEX.anger), doubt = count(LEX.doubt), sur = count(LEX.surprise), joke = count(LEX.joke);
   const { warmth = 0.5, cynicism = 0.3, anxiety = 0.3 } = temperament;
-  const scores = {
+  const scores: Partial<Record<Emotion, number>> = {
     amused: joke * 1.4 + pos * 0.3 * warmth,
     happy: pos * (0.6 + warmth * 0.5),
     concerned: neg * (0.5 + warmth * 0.5),
@@ -86,8 +116,8 @@ export function reactTo(text, temperament: any = {}) {
     thoughtful: 0.45,
     curious: text.includes('?') ? 0.6 : 0.2,
   };
-  let best = 'thoughtful', bestV = -1;
-  for (const [k, v] of Object.entries(scores)) {
+  let best: Emotion = 'thoughtful', bestV = -1;
+  for (const [k, v] of Object.entries(scores) as [Emotion, number][]) {
     const jittered = v + Math.random() * 0.35;
     if (jittered > bestV) { best = k; bestV = jittered; }
   }

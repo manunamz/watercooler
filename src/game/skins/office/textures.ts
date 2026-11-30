@@ -7,13 +7,13 @@ export const INK = '#2b2d42';
 export const ROUND = '"Arial Rounded MT Bold", "Trebuchet MS", "Helvetica Neue", Arial, sans-serif';
 export const HAND = '"Comic Sans MS", "Chalkboard SE", "Marker Felt", cursive';
 
-function rrect(g, x, y, w, h, r) {
+function rrect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath();
   g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
 
-function soot(g, w, h, seed, count, alpha = 0.55, size = [40, 120]) {
+function soot(g: CanvasRenderingContext2D, w: number, h: number, seed: number, count: number, alpha = 0.55, size: readonly [number, number] = [40, 120]) {
   const r = rng(seed);
   for (let i = 0; i < count; i++) {
     const x = r() * w, y = r() * h, rad = size[0] + r() * (size[1] - size[0]);
@@ -24,7 +24,7 @@ function soot(g, w, h, seed, count, alpha = 0.55, size = [40, 120]) {
 }
 
 /** Agent Office's chunky two-tone planks; the fire skin's are darker and scorched. */
-export function plankTex(fine, repeat) {
+export function plankTex(fine: boolean, repeat: readonly [number, number]) {
   const [a, b, seam] = fine ? ['#b07e52', '#9c6b43', '#6a4428'] : ['#f2d7b0', '#e9c89a', '#d9b88c'];
   return canvasTexture(512, 512, (g) => {
     g.fillStyle = a; g.fillRect(0, 0, 512, 512);
@@ -42,7 +42,7 @@ export function plankTex(fine, repeat) {
 }
 
 /** A round rug: rings of pastel with a stitched line, drawn for a CircleGeometry's UVs. */
-export function rugTex(fine) {
+export function rugTex(fine: boolean) {
   return canvasTexture(512, 512, (g, w) => {
     const c = w / 2;
     const rings = fine ? ['#b8744a', '#d89a66', '#c98458', '#e0b07a'] : ['#8ecae6', '#bde0fe', '#ffd6a5', '#fff3e0'];
@@ -64,7 +64,7 @@ export function rugTex(fine) {
 }
 
 /** Cream plaster (or smoke-browned plaster, darkest near the ceiling). */
-export function wallTex(fine) {
+export function wallTex(fine: boolean) {
   return canvasTexture(512, 512, (g, w, h) => {
     speckle(g, w, h, fine ? '#b48862' : '#fff6ea', fine ? 0.05 : 0.012, 6000, 2, 6);
     if (fine) {
@@ -77,7 +77,7 @@ export function wallTex(fine) {
 }
 
 /** Lower wall below the chair rail: a soft stripe. */
-export function wainscotTex(fine) {
+export function wainscotTex(fine: boolean) {
   return canvasTexture(256, 128, (g, w, h) => {
     g.fillStyle = fine ? '#8e6a4c' : '#ffe8d6'; g.fillRect(0, 0, w, h);
     g.fillStyle = fine ? 'rgba(30,12,4,0.18)' : 'rgba(232,168,124,0.22)';
@@ -85,7 +85,7 @@ export function wainscotTex(fine) {
   }, { repeat: [12, 1] });
 }
 
-export function ceilingTex(fine, repeat) {
+export function ceilingTex(fine: boolean, repeat: readonly [number, number]) {
   return canvasTexture(256, 256, (g, w, h) => {
     speckle(g, w, h, fine ? '#94603c' : '#fffaf3', fine ? 0.1 : 0.03, 3000, 1.5, 9);
     g.strokeStyle = fine ? '#4a2412' : '#efe0cc'; g.lineWidth = 8; g.strokeRect(0, 0, w, h);
@@ -93,7 +93,7 @@ export function ceilingTex(fine, repeat) {
   }, { repeat });
 }
 
-export function screenTex(kind, seed, fine) {
+export function screenTex(kind: string, seed: number, fine: boolean) {
   const r = rng(seed);
   return canvasTexture(256, 160, (g, w, h) => {
     if (kind === 'sheet') {
@@ -127,7 +127,7 @@ export function screenTex(kind, seed, fine) {
   });
 }
 
-export function bulletinTex(fine) {
+export function bulletinTex(fine: boolean) {
   return canvasTexture(900, 600, (g, w, h) => {
     speckle(g, w, h, fine ? '#a87a4c' : '#d8a86a', 0.18, 14000, 2, 12);
     if (fine) soot(g, w, h, 9, 4, 0.5, [80, 200]);
@@ -158,7 +158,7 @@ export function bulletinTex(fine) {
   });
 }
 
-export function posterTex(fine) {
+export function posterTex(fine: boolean) {
   return canvasTexture(400, 520, (g, w, h) => {
     g.fillStyle = INK; g.fillRect(0, 0, w, h);
     const grad = g.createLinearGradient(0, 30, 0, 380);
@@ -176,7 +176,7 @@ export function posterTex(fine) {
   });
 }
 
-export function signTex(text, sub, bg, fg, font, { w = 700, h = 200, scorch = false } = {}) {
+export function signTex(text: string, sub: string | null, bg: string, fg: string, font: string, { w = 700, h = 200, scorch = false } = {}) {
   return canvasTexture(w, h, (g) => {
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
     g.strokeStyle = fg; g.lineWidth = 6; g.setLineDash([18, 10]); rrect(g, 16, 16, w - 32, h - 32, 18); g.stroke(); g.setLineDash([]);
@@ -193,7 +193,7 @@ export function signTex(text, sub, bg, fg, font, { w = 700, h = 200, scorch = fa
 }
 
 /** "Days without an incident" counter. */
-export function daysTex(fine) {
+export function daysTex(fine: boolean) {
   return canvasTexture(320, 256, (g, w, h) => {
     g.fillStyle = fine ? '#e8dcc0' : '#ffffff'; rrect(g, 0, 0, w, h, 24); g.fill();
     g.fillStyle = fine ? '#a82a1e' : '#2fa36b'; rrect(g, 0, 0, w, 64, 24); g.fill(); g.fillRect(0, 40, w, 24);
@@ -226,7 +226,7 @@ export function dangerDialTex() {
   });
 }
 
-export function clockFace(fine) {
+export function clockFace(fine: boolean) {
   return canvasTexture(256, 256, (g, w) => {
     g.fillStyle = fine ? '#efe2c8' : '#fffdf8'; g.beginPath(); g.arc(w / 2, w / 2, w / 2 - 2, 0, 7); g.fill();
     g.fillStyle = INK; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 28px ${ROUND}`;
@@ -236,7 +236,7 @@ export function clockFace(fine) {
   });
 }
 
-export function whiteboardTex(fine) {
+export function whiteboardTex(fine: boolean) {
   return canvasTexture(640, 400, (g, w, h) => {
     g.fillStyle = fine ? '#e6dccb' : '#fbfcff'; g.fillRect(0, 0, w, h);
     if (fine) soot(g, w, h * 0.4, 31, 3, 0.4, [60, 160]);
@@ -264,7 +264,7 @@ export function whiteboardTex(fine) {
 }
 
 /** Framed pictures on the left wall: employee of the month, a certificate, a team photo. */
-export function frameTex(kind, fine) {
+export function frameTex(kind: string, fine: boolean) {
   return canvasTexture(256, 200, (g, w, h) => {
     g.fillStyle = '#fffaf0'; g.fillRect(0, 0, w, h);
     g.textAlign = 'center';
@@ -291,7 +291,7 @@ export function frameTex(kind, fine) {
   });
 }
 
-export function vendingTex(fine) {
+export function vendingTex(fine: boolean) {
   return canvasTexture(256, 512, (g, w, h) => {
     g.fillStyle = fine ? '#a89070' : '#e8f4ff'; g.fillRect(0, 0, w, h);
     const cols = ['#ef476f', '#ffd166', '#9bc53d', '#5b8def', '#ff8a5b', '#b388eb', '#fff'];
@@ -307,7 +307,7 @@ export function vendingTex(fine) {
   });
 }
 
-export function noteTex(lines, bg = '#fff176') {
+export function noteTex(lines: readonly string[], bg = '#fff176') {
   return canvasTexture(128, 128, (g, w) => {
     g.fillStyle = bg; g.fillRect(0, 0, w, w);
     g.fillStyle = INK; g.font = `700 22px ${HAND}`; g.textAlign = 'center';
@@ -316,7 +316,7 @@ export function noteTex(lines, bg = '#fff176') {
 }
 
 /** Painted parking lot: asphalt with stall lines along z. */
-export function lotTex(fine) {
+export function lotTex(fine: boolean) {
   return canvasTexture(256, 512, (g, w, h) => {
     speckle(g, w, h, fine ? '#3e3230' : '#9aa3b5', 0.12, 4000, 2, 14);
     g.fillStyle = fine ? 'rgba(220,180,140,0.5)' : '#ffffff';
@@ -352,7 +352,7 @@ export function bannerTex() {
 
 
 /** Cubicle fabric: a soft weave, multiplied over the panels' vertex colors. */
-export function fabricTex(fine) {
+export function fabricTex(fine: boolean) {
   return canvasTexture(256, 256, (g, w, h) => {
     speckle(g, w, h, '#ffffff', fine ? 0.14 : 0.08, 9000, 1.4, 27);
     g.fillStyle = fine ? 'rgba(30,14,6,0.08)' : 'rgba(43,45,66,0.05)';

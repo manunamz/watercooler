@@ -11,6 +11,11 @@ import { buildCityFromData, buildPiers, buildStreetCars } from './city.js';
 import { SITES, exclusions, buildCableCars, buildChinatown, buildChurch, buildLombard, buildPier39, buildMarina, buildAlcatraz, buildPaintedLadies } from './sites.js';
 import { GG_RED, salesforceTower, transamerica, coitTower, ferryBuilding, suspensionSpan, sailboat, ferryBoat, containerShip, gull } from './landmarks.js';
 import { buildBlimp, buildPlane, buildFog } from './sky.js';
+import type { CityCtx, NightLight, Updater } from './kit.js';
+import type { Quality } from '../../../shared/types.js';
+
+/** Points of light that fade in after dark: cable lights, deck lamps. */
+type Glow = THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
 
 // Golden Gate: its towers (main span 1280 m) and, 343 m beyond each, the anchorages
 const GG_S: [number, number] = [37.81450, -122.47740], GG_N: [number, number] = [37.82560, -122.47930];
@@ -22,14 +27,14 @@ const BB_A: [number, number] = [37.78650, -122.39040], BB_B: [number, number] = 
  * handles buildSF needs to dress it for the time of day. Never throws into the render loop: on a load
  * failure it logs and resolves null, and the office still works with an empty view.
  */
-export async function buildRealCity(updaters, quality) {
+export async function buildRealCity(updaters: Updater[], quality: Quality) {
   const data = await loadCityData();
   setGeo(data);
   const group = new THREE.Group();
   group.rotation.y = CITY_YAW;
-  const night = [];
+  const night: NightLight[] = [];
   const r = rng(415);
-  const ctx = { group, updaters, night, quality, r };
+  const ctx: CityCtx = { group, updaters, night, quality, r };
 
   // the bay: flat toon water with little white wave dashes drifting across it
   const waves = canvasTexture(256, 256, (g, w, h) => {
@@ -41,7 +46,7 @@ export async function buildRealCity(updaters, quality) {
   const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), waterMat);
   water.rotation.x = -Math.PI / 2; water.position.y = SEA;
   group.add(water);
-  updaters.push((dt, t) => { waterMat.map.offset.set(t * 0.002, t * 0.0012); });
+  updaters.push((dt, t) => { waterMat.map!.offset.set(t * 0.002, t * 0.0012); });
 
   // the city itself
   const excl = exclusions();
@@ -50,12 +55,12 @@ export async function buildRealCity(updaters, quality) {
   const cars = buildStreetCars(ctx, streets);
 
   // landmarks at their true places
-  const at = (k) => { const [x, z] = ll(...SITES[k]); return new THREE.Vector3(x, groundY(x, z), z); };
-  const sf = salesforceTower(); sf.position.copy(at('salesforce')); group.add(sf); night.push(...sf.userData.night.map((mat) => ({ mat, max: 1.1 })));
-  const ta = transamerica(); ta.position.copy(at('transamerica')); group.add(ta); night.push(...ta.userData.night.map((mat) => ({ mat, max: 2 })));
-  const coit = coitTower(at('coit')); group.add(coit); night.push(...coit.userData.night.map((mat) => ({ mat, max: 1.4 })));
+  const at = (k: keyof typeof SITES) => { const [x, z] = ll(...SITES[k]); return new THREE.Vector3(x, groundY(x, z), z); };
+  const sf = salesforceTower(); sf.position.copy(at('salesforce')); group.add(sf); night.push(...sf.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 1.1 })));
+  const ta = transamerica(); ta.position.copy(at('transamerica')); group.add(ta); night.push(...ta.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 2 })));
+  const coit = coitTower(at('coit')); group.add(coit); night.push(...coit.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 1.4 })));
   const fbp = at('ferry'); fbp.y = SEA + 3.5;
-  const fb = ferryBuilding(fbp); fb.rotation.y = 3 * Math.PI / 4 - 0.2; group.add(fb); night.push(...fb.userData.night.map((mat) => ({ mat, max: 1.4 })));
+  const fb = ferryBuilding(fbp); fb.rotation.y = 3 * Math.PI / 4 - 0.2; group.add(fb); night.push(...fb.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 1.4 })));
   {
     // Palace of Fine Arts: the rotunda by its lagoon
     const pfa = new THREE.Group();
@@ -67,7 +72,7 @@ export async function buildRealCity(updaters, quality) {
   }
   {
     // Sutro Tower on its hill
-    const sutro = [];
+    const sutro: THREE.BufferGeometry[] = [];
     const [sx, sz] = ll(37.75523, -122.45277), sgy = groundY(sx, sz);
     for (let i = 0; i < 3; i++) {
       const a = i / 3 * Math.PI * 2;
@@ -100,7 +105,7 @@ export async function buildRealCity(updaters, quality) {
   // suspensionSpan builds its piers at y = SEA; inside the holder (already at SEA) shift it down
   gg.position.y = -SEA;
   ggHolder.add(gg);
-  night.push(...gg.userData.night.map((mat) => ({ mat, max: 0.25 })), { mat: gg.userData.aviation, max: 2.2 });
+  night.push(...gg.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 0.25 })), { mat: gg.userData.aviation, max: 2.2 });
   // the approach viaducts at each end, stepping down to the shore
   for (const s of [-1, 1]) {
     for (let i = 0; i < 6; i++) {
@@ -111,23 +116,23 @@ export async function buildRealCity(updaters, quality) {
   }
 
   // --- the Bay Bridge's west span: two suspension spans and the center anchorage ------------------
-  const bayLights = [gg.userData.cableLights, gg.userData.deckLamps];
+  const bayLights: (Glow | undefined)[] = [gg.userData.cableLights, gg.userData.deckLamps];
   {
     const [ax, az] = ll(...BB_A), [bx, bz] = ll(...BB_B);
     const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
     let t0 = 0; while (t0 < L && !isWater(ax + ux * t0, az + uz * t0)) t0 += 20;
     let t1 = L; while (t1 > t0 && !isWater(ax + ux * t1, az + uz * t1)) t1 -= 20;
-    const P = (f) => new THREE.Vector3(ax + ux * lerp(t0, t1, f), 0, az + uz * lerp(t0, t1, f));
+    const P = (f: number) => new THREE.Vector3(ax + ux * lerp(t0, t1, f), 0, az + uz * lerp(t0, t1, f));
     const deckY = SEA + 58, towerH = SEA + 160;
     for (const [f0, f1] of [[0.12, 0.36], [0.64, 0.88]]) {
       const b = suspensionSpan({ a: P(f0), b: P(f1), towerH, deckY, color: 0xb8bcc0, towerStyle: 'x', cableR: 2.8 });
-      group.add(b); night.push(...b.userData.night.map((mat) => ({ mat, max: 0.5 }))); bayLights.push(b.userData.cableLights);
+      group.add(b); night.push(...b.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 0.5 }))); bayLights.push(b.userData.cableLights);
     }
     const anch = P(0.5); group.add(new THREE.Mesh(box(50, deckY - SEA + 20, 40, 0xc8ccd0, anch.x, SEA, anch.z), vc()));
   }
 
   // --- life: boats, ferries, a container ship, gulls, fog, the blimp and a plane ----------------------
-  const boatSpots = [];
+  const boatSpots: [number, number][] = [];
   for (let i = 0; i < 4000 && boatSpots.length < (quality === 'low' ? 10 : 24); i++) {
     const x = r.range(-7000, 500), z = r.range(-6500, -1800);
     if (rawElev(x, z) < -8 && rawElev(x + 300, z) < -4 && rawElev(x - 300, z) < -4 && rawElev(x, z + 300) < -4 && rawElev(x, z - 300) < -4) boatSpots.push([x, z]);
@@ -163,7 +168,7 @@ export async function buildRealCity(updaters, quality) {
     const pos = curve.getPointAt(su), tan = curve.getTangentAt(su);
     ship.position.set(pos.x, SEA + 2, pos.z); ship.rotation.y = Math.atan2(tan.x, tan.z) + Math.PI;
   });
-  const gulls = [];
+  const gulls: THREE.Group[] = [];
   for (let i = 0; i < 6; i++) {
     const gl = gull();
     Object.assign(gl.userData, { rad: r.range(25, 90), y: r.range(-25, 20), sp: r.range(0.08, 0.16) * (r() < 0.5 ? 1 : -1), ph: r() * 6, cx: r.range(-60, 20), cz: r.range(-90, -50) });
@@ -184,5 +189,5 @@ export async function buildRealCity(updaters, quality) {
   const plane = buildPlane(ctx);
 
   void GROUND;
-  return { group, night, bayLights: bayLights.filter(Boolean), beacon, water, fog: fogBanks.sprites, fogMat: fogBanks.mat, traffic: { lights: cars.lights }, alcatraz, blimp, plane, stats };
+  return { group, night, bayLights: bayLights.filter((p): p is Glow => !!p), beacon, water, fog: fogBanks.sprites, fogMat: fogBanks.mat, traffic: { lights: cars.lights }, alcatraz, blimp, plane, stats };
 }

@@ -7,8 +7,9 @@
 import { api, hasApi, llmFetch } from '../net.js';
 import { cleanText, parseFeed } from '../news/feeds.js';
 import { DEMO, demoData } from '../demo.js';
+import type { Article, Network, Post, SocialFeed, SocialSettings, SocialSource } from '../shared/types.js';
 
-export const NETWORKS = {
+export const NETWORKS: Record<Network, { name: string; icon: string }> = {
   bluesky: { name: 'Bluesky', icon: '🦋' },
   mastodon: { name: 'Mastodon', icon: '🐘' },
   rss: { name: 'Feed', icon: '📡' },
@@ -18,7 +19,7 @@ const BSKY_PUBLIC = 'https://public.api.bsky.app/xrpc';
 /** Bluesky's own "Discover" feed: popular posts, no login needed. */
 export const BSKY_DISCOVER = 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot';
 
-export function defaultSocial() {
+export function defaultSocial(): SocialSettings {
   return {
     show: true,
     refreshMins: 10,
@@ -29,7 +30,7 @@ export function defaultSocial() {
   };
 }
 
-async function getJson(url, headers?) {
+async function getJson(url: string, headers?: Record<string, string>): Promise<unknown> {
   // authenticated calls go through the proxy's passthrough; public ones through the feed fetcher
   if (headers) {
     const r = await llmFetch(url, { method: 'GET', headers });
@@ -43,28 +44,39 @@ async function getJson(url, headers?) {
 
 // --- Bluesky ---------------------------------------------------------------------------------------
 
-const sessions = new Map();
-async function bskySession(src) {
+// the parts of Bluesky's API responses that are read
+interface BskySession { accessJwt: string; didDoc?: { service?: { serviceEndpoint?: string }[] } }
+interface BskyLabel { val: string }
+interface BskyAuthor { handle: string; displayName?: string; avatar?: string; labels?: BskyLabel[] }
+interface BskyEmbed { media?: BskyEmbed; images?: { thumb?: string }[]; external?: { uri?: string; thumb?: string } }
+interface BskyFeedItem {
+  post: { uri: string; author?: BskyAuthor; embed?: BskyEmbed; labels?: BskyLabel[]; record?: { text?: string; createdAt?: string }; indexedAt: string; likeCount?: number; repostCount?: number; replyCount?: number };
+  reason?: { by?: { displayName?: string; handle?: string } };
+}
+interface BskyFeed { feed: BskyFeedItem[] }
+
+const sessions = new Map<string, BskySession>();
+async function bskySession(src: SocialSource): Promise<BskySession> {
   const key = `${src.handle}|${src.appPassword}`;
-  if (sessions.has(key)) return sessions.get(key);
+  if (sessions.has(key)) return sessions.get(key)!;
   const r = await llmFetch('https://bsky.social/xrpc/com.atproto.server.createSession', { body: { identifier: src.handle, password: src.appPassword } });
   if (!r.ok) throw new Error(r.status === 401 ? 'Bluesky login failed (use an app password)' : `${r.status}`);
-  const s = await r.json();
+  const s = await r.json() as BskySession;
   sessions.set(key, s);
   return s;
 }
 
 // Bluesky's moderation labels for adult or graphic posts: those never reach the feed
 const BSKY_HIDE = new Set(['porn', 'sexual', 'nudity', 'graphic-media', 'gore', 'sexual-figurative', 'nsfl', '!hide', '!warn']);
-const bskyHidden = (item) => [...(item.post.labels || []), ...(item.post.author?.labels || [])].some((l) => BSKY_HIDE.has(l.val));
+const bskyHidden = (item: BskyFeedItem) => [...(item.post.labels || []), ...(item.post.author?.labels || [])].some((l) => BSKY_HIDE.has(l.val));
 
-function bskyPost(item) {
+function bskyPost(item: BskyFeedItem): Post {
   const p = item.post;
-  const e = p.embed || {};
+  const e: BskyEmbed = p.embed || {};
   const media = e.media || e;
   const image = media.images?.[0]?.thumb || media.external?.thumb || e.external?.thumb || '';
   const rkey = p.uri.split('/').pop();
-  const author = p.author || {};
+  const author = (p.author || {}) as BskyAuthor;
   return {
     id: `bsky:${p.uri}`,
     network: 'bluesky',
@@ -79,25 +91,33 @@ function bskyPost(item) {
   };
 }
 
-async function bluesky(src) {
+async function bluesky(src: SocialSource): Promise<Post[]> {
   if (src.mode === 'timeline') {
     const s = await bskySession(src);
-    const j = await getJson(`${s.didDoc?.service?.[0]?.serviceEndpoint || 'https://bsky.social'}/xrpc/app.bsky.feed.getTimeline?limit=40`, { authorization: `Bearer ${s.accessJwt}` });
+    const j = await getJson(`${s.didDoc?.service?.[0]?.serviceEndpoint || 'https://bsky.social'}/xrpc/app.bsky.feed.getTimeline?limit=40`, { authorization: `Bearer ${s.accessJwt}` }) as BskyFeed;
     return j.feed.filter((x) => !bskyHidden(x)).map(bskyPost);
   }
   if (src.mode === 'author') {
-    const j = await getJson(`${BSKY_PUBLIC}/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(src.actor.replace(/^@/, ''))}&limit=30&filter=posts_no_replies`);
+    const j = await getJson(`${BSKY_PUBLIC}/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(src.actor!.replace(/^@/, ''))}&limit=30&filter=posts_no_replies`) as BskyFeed;
     return j.feed.filter((x) => !bskyHidden(x)).map(bskyPost);
   }
-  const j = await getJson(`${BSKY_PUBLIC}/app.bsky.feed.getFeed?feed=${encodeURIComponent(src.feed || BSKY_DISCOVER)}&limit=40`);
+  const j = await getJson(`${BSKY_PUBLIC}/app.bsky.feed.getFeed?feed=${encodeURIComponent(src.feed || BSKY_DISCOVER)}&limit=40`) as BskyFeed;
   return j.feed.filter((x) => !bskyHidden(x)).map(bskyPost);
 }
 
 // --- Mastodon --------------------------------------------------------------------------------------
 
-function mastoPost(st, instance) {
+// the parts of a Mastodon status that are read
+interface MastoAccount { username: string; display_name?: string; acct?: string; avatar?: string; avatar_static?: string }
+interface MastoStatus {
+  id: string; uri: string; url?: string; content?: string; created_at: string; sensitive?: boolean; reblog?: MastoStatus | null; account?: MastoAccount;
+  media_attachments?: { type: string; preview_url?: string }[]; card?: { url?: string; image?: string } | null;
+  favourites_count?: number; reblogs_count?: number; replies_count?: number;
+}
+
+function mastoPost(st: MastoStatus, instance: string): Post {
   const s = st.reblog || st;
-  const a = s.account || {};
+  const a = (s.account || {}) as MastoAccount;
   const media = s.media_attachments?.find((m) => m.type === 'image' || m.type === 'gifv');
   return {
     id: `masto:${s.uri || s.id}`,
@@ -114,48 +134,49 @@ function mastoPost(st, instance) {
   };
 }
 
-async function mastodon(src) {
+async function mastodon(src: SocialSource): Promise<Post[]> {
   const inst = (src.instance || 'mastodon.social').replace(/^https?:\/\//, '').replace(/\/+$/, '');
   const base = `https://${inst}/api/v1`;
-  let list;
-  if (src.mode === 'home') list = await getJson(`${base}/timelines/home?limit=40`, { authorization: `Bearer ${src.token}` });
-  else if (src.mode === 'tag') list = await getJson(`${base}/timelines/tag/${encodeURIComponent((src.tag || 'news').replace(/^#/, ''))}?limit=40`);
-  else if (src.mode === 'local') list = await getJson(`${base}/timelines/public?local=true&limit=40`);
-  else list = await getJson(`${base}/trends/statuses?limit=40`);
+  let list: MastoStatus[];
+  if (src.mode === 'home') list = await getJson(`${base}/timelines/home?limit=40`, { authorization: `Bearer ${src.token}` }) as MastoStatus[];
+  else if (src.mode === 'tag') list = await getJson(`${base}/timelines/tag/${encodeURIComponent((src.tag || 'news').replace(/^#/, ''))}?limit=40`) as MastoStatus[];
+  else if (src.mode === 'local') list = await getJson(`${base}/timelines/public?local=true&limit=40`) as MastoStatus[];
+  else list = await getJson(`${base}/trends/statuses?limit=40`) as MastoStatus[];
   return list.filter((s) => !s.sensitive && !(s.reblog?.sensitive)).map((s) => mastoPost(s, inst));
 }
 
 // --- any feed, read as posts (YouTube channels, a blog, Reddit when it lets us) ----------------------
 
-async function rss(src) {
-  const r = await fetch((await hasApi()) ? api(`/api/feed?url=${encodeURIComponent(src.url)}`) : src.url);
+async function rss(src: SocialSource): Promise<Post[]> {
+  const url = src.url!;
+  const r = await fetch((await hasApi()) ? api(`/api/feed?url=${encodeURIComponent(url)}`) : url);
   if (!r.ok) throw new Error(`${r.status}`);
-  return parseFeed(await r.text(), { id: src.id, name: src.name || new URL(src.url).hostname }).map((it) => ({
+  return parseFeed(await r.text(), { id: src.id, name: src.name || new URL(url).hostname }).map((it) => ({
     id: `rss:${it.url}`,
     network: 'rss',
-    author: { name: it.source, handle: new URL(src.url).hostname.replace(/^www\./, ''), avatar: '' },
+    author: { name: it.source, handle: new URL(url).hostname.replace(/^www\./, ''), avatar: '' },
     text: it.summary ? `${it.title} — ${it.summary}` : it.title,
     url: it.url, link: '', image: it.image || '',
     createdAt: it.published || 0, likes: 0, reposts: 0, replies: 0,
   }));
 }
 
-const FETCHERS = { bluesky, mastodon, rss };
+const FETCHERS: Record<Network, (src: SocialSource) => Promise<Post[]>> = { bluesky, mastodon, rss };
 
 /** Posts from every enabled source, newest first, de-duplicated; errors come back by source name. */
-export async function loadSocial(social) {
+export async function loadSocial(social: SocialSettings): Promise<SocialFeed> {
   if (DEMO && typeof window !== 'undefined') return demoData('social');
-  const errors = [];
+  const errors: string[] = [];
   const lists = await Promise.all((social.sources || []).filter((s) => s.enabled).map(async (s) => {
-    try { return await FETCHERS[s.type](s); } catch (e) { errors.push(`${s.name || s.type}: ${e.message}`); return []; }
+    try { return await FETCHERS[s.type](s); } catch (e) { errors.push(`${s.name || s.type}: ${(e as Error).message}`); return []; }
   }));
-  const seen = new Set();
+  const seen = new Set<string>();
   const posts = lists.flat().filter((p) => p.text && !seen.has(p.id) && seen.add(p.id)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 80);
   return { posts, errors, fetchedAt: Date.now() };
 }
 
 /** A post as a topic the coworkers can bring up, shaped like a newspaper article. */
-export function postTopic(p) {
+export function postTopic(p: Post): Article {
   const net = NETWORKS[p.network]?.name || 'social media';
   const snippet = p.text.length > 160 ? `${p.text.slice(0, 160).replace(/\s+\S*$/, '')}…` : p.text;
   return {

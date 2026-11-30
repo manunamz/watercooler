@@ -13,6 +13,9 @@ import { buildClouds } from './sf/landmarks.js';
 import { CITY_YAW } from './sf/geo.js';
 import { clamp, disposeTree, merged, rng, skyDome, vc } from '../util.js';
 import { toonify } from '../toon.js';
+import type { Updater } from './sf/kit.js';
+import type { Quality, SfPhase } from '../../shared/types.js';
+import type { Skin } from '../world.js';
 
 export { CITY_YAW };
 
@@ -20,7 +23,13 @@ export { CITY_YAW };
 // Tuned for flat toon shading with no tone mapping: light adds up to roughly 1 on a lit face
 // (sun + hemi + amb is about PI), so nothing clips to white and the shade band never goes black.
 // amb/ambC stand in for the environment light the toon materials don't see.
-const PHASES = {
+/** A time of day's light, sky and fog. */
+interface Phase {
+  env: number; amb: number; ambC: number; top: number; mid: number; bottom: number; sun: [number, number, number]; sunColor: number; sunI: number;
+  hemi: [number, number, number]; fog: number; fogD: number; water: number; lights: number; room: number; cloud: number; moon?: boolean;
+}
+type PhaseId = Exclude<SfPhase, 'live'>;
+const PHASES: Record<PhaseId, Phase> = {
   dawn: { env: 0.45, amb: 0.5, ambC: 0xffe4e0, top: 0x6a78b8, mid: 0xf6c4aa, bottom: 0x7a8a9a, sun: [0.95, 0.14, 0.2], sunColor: 0xffc49a, sunI: 1.5, hemi: [0xe6e8ff, 0x9a8070, 1.0], fog: 0xeec8bc, fogD: 0.0001, water: 0x7a9ab8, lights: 0.35, room: 0.7, cloud: 0xffd6d0 },
   day: { env: 0.6, amb: 0.45, ambC: 0xffffff, top: 0x5a9ae0, mid: 0xd4ecfa, bottom: 0x9ab0c0, sun: [0.35, 0.8, -0.45], sunColor: 0xfff1d6, sunI: 1.75, hemi: [0xfff5e6, 0xc9a27a, 1.2], fog: 0xd4e6f2, fogD: 0.00009, water: 0x4a9ac0, lights: 0, room: 0.55, cloud: 0xffffff },
   golden: { env: 0.5, amb: 0.45, ambC: 0xfff0e0, top: 0x5a78bc, mid: 0xf8cc96, bottom: 0x9a8a80, sun: [-0.44, 0.12, -0.9], sunColor: 0xffbc7a, sunI: 1.7, hemi: [0xffe8cc, 0x9a7a62, 1.05], fog: 0xf2d2b0, fogD: 0.0001, water: 0x6a8cb0, lights: 0.25, room: 0.75, cloud: 0xffe4c8 },
@@ -28,7 +37,7 @@ const PHASES = {
   night: { env: 0.15, amb: 0.42, ambC: 0x8797cc, top: 0x0b1431, mid: 0x22305a, bottom: 0x0e1220, sun: [-0.3, 0.6, -0.7], sunColor: 0xa9bcff, sunI: 0.45, hemi: [0x4b5b90, 0x1d1b29, 0.7], fog: 0x1e2846, fogD: 0.00011, water: 0x1a2640, lights: 1.3, room: 1.15, moon: true, cloud: 0x4a5480 },
 };
 
-export function phaseForHour(h) {
+export function phaseForHour(h: number): PhaseId {
   if (h >= 5.5 && h < 8) return 'dawn';
   if (h >= 8 && h < 16.5) return 'day';
   if (h >= 16.5 && h < 19) return 'golden';
@@ -36,10 +45,13 @@ export function phaseForHour(h) {
   return 'night';
 }
 
-export function buildSF({ quality = 'high', phase = 'live' }) {
+/** The data city once it's built (see buildRealCity). */
+type City = Awaited<ReturnType<typeof buildRealCity>>;
+
+export function buildSF({ quality = 'high', phase = 'live' }: { quality?: Quality; phase?: SfPhase }): Skin {
   const group = new THREE.Group();
-  const updaters = [];
-  const statics = [], glossies = [];
+  const updaters: Updater[] = [];
+  const statics: THREE.BufferGeometry[] = [], glossies: THREE.BufferGeometry[] = [];
   const r = rng(415);
   const phaseId = phase === 'live' ? phaseForHour(new Date().getHours() + new Date().getMinutes() / 60) : phase;
   const P = PHASES[phaseId] || PHASES.golden;
@@ -57,7 +69,7 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
   const sunDir = new THREE.Vector3(...P.sun).normalize();
   const sky = skyDome(20000, { top: P.top, mid: P.mid, bottom: P.bottom, sunDir, sunColor: P.sunColor, glow: phaseId === 'golden' || phaseId === 'dusk' ? 0.6 : 0.3, sunSize: P.moon ? 0.015 : 0.03 });
   group.add(sky);
-  const clouds: any = buildClouds(r, quality);
+  const clouds = buildClouds(r, quality);
   clouds.material.color.setHex(P.cloud);
   clouds.material.emissive = new THREE.Color(P.cloud); clouds.material.emissiveIntensity = P.moon ? 0.15 : 0.3;
   clouds.userData.noOutline = true;
@@ -72,8 +84,8 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
   }
 
   // the city loads its baked data, then dresses itself for the time of day
-  let city = null;
-  const dress = (c) => {
+  let city: City | null = null;
+  const dress = (c: City) => {
     c.water.material.color.setHex(P.water);
     for (const { mat, max } of c.night) mat.emissiveIntensity = max * P.lights;
     for (const pts of c.bayLights) pts.material.opacity = Math.min(1, P.lights);
@@ -146,6 +158,6 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
     phase: phaseId,
     crowd: { hour, ...office.staffing, headcount: office.headcount, sleeperAt: office.sleeperAt },
     flavor: `You're in the cozy lounge corner of a big open-plan office floor about forty floors up in San Francisco, ${office.staffing.share > 0.6 ? 'with dozens of other coworkers busy at their desk pods behind you' : office.staffing.share > 0 ? 'with people drifting in or heading home from the desk pods behind you' : office.staffing.sleeper ? 'with the desk pods behind you dark and empty except a couple of people working late, and one who has given up and is asleep on a cot by their desk' : 'with the desk pods behind you nearly empty, just a couple of people working late'}, and floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, a sleeping corgi, cucumber water in the cooler.`,
-    update(dt, t) { for (const u of updaters) u(dt, t); },
+    update(dt: number, t: number) { for (const u of updaters) u(dt, t); },
   };
 }

@@ -8,10 +8,10 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { box, canvasTexture, cyl, lerp, merged, place, tint, vc, rng } from '../../util.js';
 import { SEA, groundY, isWater, ll, rawElev } from './geo.js';
-import { rb, beam, instanced } from './kit.js';
+import { rb, beam, instanced, type CityCtx, type Inst } from './kit.js';
 
 // lat/lon of the hand-made sites
-export const SITES: Record<string, [number, number]> = {
+export const SITES = {
   salesforce: [37.78977, -122.39694],
   transamerica: [37.79519, -122.40279],
   coit: [37.80239, -122.40581],
@@ -26,10 +26,12 @@ export const SITES: Record<string, [number, number]> = {
   ladiesN: [37.77656, -122.43270], ladiesS: [37.77598, -122.43258],
   dragonGate: [37.79068, -122.40570], grantN: [37.79770, -122.40705],
   marinaHarbor: [37.80660, -122.44100],
-};
+} satisfies Record<string, [number, number]>;
 // footprints the models replace: [site, radius m]
-export function exclusions() {
-  const list = [['salesforce', 45], ['transamerica', 42], ['coit', 22], ['ferry', 95], ['church', 30], ['palace', 70], ['alcatraz', 260]];
+/** A footprint the city's own buildings stay out of: a circle of radius r. */
+export interface Exclusion { x: number; z: number; r: number }
+export function exclusions(): Exclusion[] {
+  const list: [keyof typeof SITES, number][] = [['salesforce', 45], ['transamerica', 42], ['coit', 22], ['ferry', 95], ['church', 30], ['palace', 70], ['alcatraz', 260]];
   const out = list.map(([k, r]) => { const [x, z] = ll(...SITES[k]); return { x, z, r }; });
   // our own tower, which we're standing in
   out.push({ x: 0, z: 0, r: 55 });
@@ -40,7 +42,7 @@ export function exclusions() {
 }
 
 // Pieces that need uv + color to merge with mergeGeometries.
-function std(geo, color = 0xffffff) {
+function std(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation = 0xffffff) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
@@ -48,8 +50,8 @@ function std(geo, color = 0xffffff) {
   return g;
 }
 // a ribbon lying on the ground along a polyline
-export function trackRibbon(points, width, color, lift = 0.2) {
-  const pos = [], idx = [];
+export function trackRibbon(points: [number, number][], width: number, color: THREE.ColorRepresentation, lift = 0.2) {
+  const pos: number[] = [], idx: number[] = [];
   for (let i = 0; i < points.length; i++) {
     const [x, z] = points[i];
     const [nx, nz] = points[Math.min(points.length - 1, i + 1)], [px, pz] = points[Math.max(0, i - 1)];
@@ -65,8 +67,8 @@ export function trackRibbon(points, width, color, lift = 0.2) {
   return tint(g.toNonIndexed(), color);
 }
 // a polyline resampled every `step` meters
-function resample(pts, step) {
-  const out = [pts[0]];
+function resample(pts: [number, number][], step: number) {
+  const out: [number, number][] = [pts[0]];
   for (let k = 1; k < pts.length; k++) {
     const [ax, az] = pts[k - 1], [bx, bz] = pts[k], L = Math.hypot(bx - ax, bz - az);
     for (let t = step; t < L; t += step) out.push([ax + (bx - ax) * t / L, az + (bz - az) * t / L]);
@@ -76,7 +78,7 @@ function resample(pts, step) {
 }
 
 // --- cable cars: California, Powell-Hyde and Powell-Mason, on their real streets --------------------
-const LINES = [
+const LINES: [number, number][][] = [
   // California St, from Drumm up over Nob Hill to Van Ness
   [[37.79358, -122.39667], [37.79262, -122.40432], [37.79168, -122.41186], [37.79069, -122.41981], [37.79046, -122.42190]],
   // Powell-Hyde: Powell from Market, Jackson west to Hyde, Hyde down to Aquatic Park
@@ -84,15 +86,17 @@ const LINES = [
   // Powell-Mason: Powell, Jackson to Mason, Mason to Columbus, Taylor to Bay
   [[37.78478, -122.40782], [37.79533, -122.40991], [37.79512, -122.41155], [37.80146, -122.41286], [37.80365, -122.41479], [37.80497, -122.41506]],
 ];
-export function buildCableCars(ctx) {
+/** A cable car line resampled along its streets, with the distance along it at each point. */
+interface CableLine { pts: [number, number][]; lens: number[]; len: number }
+export function buildCableCars(ctx: CityCtx) {
   const { group, updaters } = ctx;
-  const lines = LINES.map((L) => {
+  const lines = LINES.map((L): CableLine => {
     const pts = resample(L.map((p) => ll(p[0], p[1])), 6);
     const lens = [0];
     for (let k = 1; k < pts.length; k++) lens.push(lens[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
-    return { pts, lens, len: lens.at(-1) };
+    return { pts, lens, len: lens.at(-1)! };
   });
-  const tracks = [];
+  const tracks: THREE.BufferGeometry[] = [];
   for (const L of lines) {
     tracks.push(trackRibbon(L.pts, 3.4, 0x8a7e74, 0.35));
     tracks.push(trackRibbon(L.pts, 0.5, 0x3d405b, 0.42));
@@ -114,7 +118,7 @@ export function buildCableCars(ctx) {
   mesh.userData.noOutline = true;
   group.add(mesh);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), s = new THREE.Vector3(1.6, 1.6, 1.6);
-  const at = (L, u) => {
+  const at = (L: CableLine, u: number): [number, number] => {
     let k = 1; while (k < L.lens.length - 1 && L.lens[k] < u) k++;
     const t = (u - L.lens[k - 1]) / ((L.lens[k] - L.lens[k - 1]) || 1);
     return [lerp(L.pts[k - 1][0], L.pts[k][0], t), lerp(L.pts[k - 1][1], L.pts[k][1], t)];
@@ -133,9 +137,9 @@ export function buildCableCars(ctx) {
 }
 
 // --- Chinatown: lanterns strung across Grant Ave, the Dragon Gate at Bush ------------------------------
-export function buildChinatown(ctx) {
+export function buildChinatown(ctx: CityCtx) {
   const { group, night } = ctx;
-  const deco = [], lanternPos = [];
+  const deco: THREE.BufferGeometry[] = [], lanternPos: [number, number, number][] = [];
   const [gx, gz] = ll(...SITES.dragonGate), [nx, nz] = ll(...SITES.grantN);
   const L = Math.hypot(nx - gx, nz - gz), ux = (nx - gx) / L, uz = (nz - gz) / L; // up Grant Ave
   const px = -uz, pz = ux; // across it
@@ -145,7 +149,7 @@ export function buildChinatown(ctx) {
   }
   // the gate faces down Grant Ave (south)
   const gy = groundY(gx, gz), ry = Math.atan2(ux, uz);
-  const P = (a, b) => [gx + px * a + ux * b, gz + pz * a + uz * b];
+  const P = (a: number, b: number) => [gx + px * a + ux * b, gz + pz * a + uz * b];
   for (const s of [-1, 1]) {
     let [x, z] = P(s * 7.5, 0); deco.push(rb(2.6, 9, 2.6, 0.3, 0xece2d0, x, gy, z, ry));
     [x, z] = P(s * 13, 0); deco.push(rb(1.6, 6.5, 1.6, 0.3, 0xece2d0, x, gy, z, ry), rb(6, 0.8, 3.8, 0.3, 0x2f9a78, x, gy + 6.5, z, ry + Math.PI / 2 * 0), place(tint(new THREE.ConeGeometry(2.6, 1.4, 4), 0x2f9a78), x, gy + 7.9, z, 0, ry + Math.PI / 4, 0, 1.5, 1, 0.8));
@@ -159,9 +163,9 @@ export function buildChinatown(ctx) {
 }
 
 // --- North Beach: Saints Peter and Paul, facing Washington Square -----------------------------------
-export function buildChurch(ctx) {
+export function buildChurch(ctx: CityCtx) {
   const { group } = ctx;
-  const parts = [];
+  const parts: THREE.BufferGeometry[] = [];
   const [x, z] = ll(...SITES.church);
   const g0 = groundY(x, z) - 1, W = 26, L = 46, H = 20, ST = 0xf6f0e4, TR = 0xe8dcc8;
   parts.push(rb(W, H, L, 1.2, ST, x, g0, z));
@@ -181,15 +185,15 @@ export function buildChurch(ctx) {
 }
 
 // --- Lombard Street: eight switchbacks between hydrangea beds, Hyde down to Leavenworth --------------
-export function buildLombard(ctx) {
+export function buildLombard(ctx: CityCtx) {
   const { group } = ctx;
   const r = rng(39);
   const [ax, az] = ll(...SITES.lombardW), [bx, bz] = ll(...SITES.lombardE);
   const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, px = -uz, pz = ux;
-  const P = (t, s) => [ax + ux * t + px * s, az + uz * t + pz * s];
-  const turns = 8, pts = [];
+  const P = (t: number, s: number): [number, number] => [ax + ux * t + px * s, az + uz * t + pz * s];
+  const turns = 8, pts: [number, number][] = [];
   for (let i = 0; i <= turns * 6; i++) { const u = i / (turns * 6); pts.push(P(4 + u * (L - 8), Math.sin(u * turns * Math.PI) * 8)); }
-  const parts = [trackRibbon(pts, 5.5, 0xc4583e, 0.6)], flowers = [];
+  const parts = [trackRibbon(pts, 5.5, 0xc4583e, 0.6)], flowers: Inst[] = [];
   for (let t = 3; t < L - 3; t += 3.2) for (let s = -12; s <= 12; s += 3.2) {
     const u = (t - 4) / (L - 8), rs = Math.sin(u * turns * Math.PI) * 8;
     if (Math.abs(s - rs) < 4.2) continue;
@@ -202,10 +206,10 @@ export function buildLombard(ctx) {
 }
 
 // --- Pier 39: the carousel at the end, and the sea lions on K-dock ------------------------------------
-export function buildPier39(ctx) {
+export function buildPier39(ctx: CityCtx) {
   const { group, updaters } = ctx;
   const r = rng(390);
-  const parts = [];
+  const parts: THREE.BufferGeometry[] = [];
   const [x, z] = ll(...SITES.pier39), top = SEA + 4;
   {
     parts.push(cyl(11, 11, 1.2, 0xf4efe2, x, top + 0.6, z, 24), cyl(0.5, 0.5, 9, 0xe9c46a, x, top + 1.8, z, 8));
@@ -220,11 +224,11 @@ export function buildPier39(ctx) {
     for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; parts.push(rb(1, 1.6, 2.4, 0.4, r.pick([0xfff8ee, 0xf6e3a1, 0xf7c6c7]), x + Math.cos(a) * 8, top + 3, z + Math.sin(a) * 8, -a)); }
   }
   const [kx, kz] = ll(...SITES.kdock);
-  const docks = [];
+  const docks: [number, number][] = [];
   for (let i = 0; i < 5; i++) docks.push([kx + (i % 2) * 20, kz - i * 22]);
   for (const [dx, dz] of docks) parts.push(rb(18, 1.2, 14, 0.4, 0x9a8f80, dx, SEA - 0.3, dz));
   group.add(merged(parts, vc({ roughness: 0.85 }), { cast: false, receive: false }));
-  const lions = [];
+  const lions: { x: number; z: number; ry: number; ph: number; col: number }[] = [];
   for (const [dx, dz] of docks) for (let k = 0; k < 9; k++) lions.push({ x: dx + r.range(-7.5, 7.5), z: dz + r.range(-5.5, 5.5), ry: r() * 6, ph: r() * 10, col: r.pick([0x6a4a34, 0x7a5a40, 0x8a6a4a, 0x5a4030]) });
   const lionGeo = mergeGeometries([
     std(new THREE.CapsuleGeometry(0.55, 1.9, 4, 8).rotateX(Math.PI / 2).scale(1, 0.7, 1).translate(0, 0.45, 0)),
@@ -246,10 +250,10 @@ export function buildPier39(ctx) {
 }
 
 // --- the Marina: little white boats and masts in the yacht harbor ------------------------------------
-export function buildMarina(ctx) {
+export function buildMarina(ctx: CityCtx) {
   const { group, quality } = ctx;
   const r = rng(51);
-  const boats = [], masts = [];
+  const boats: Inst[] = [], masts: number[] = [];
   const [cx, cz] = ll(...SITES.marinaHarbor);
   for (let i = 0; i < 900 && boats.length < (quality === 'low' ? 60 : 150); i++) {
     const x = cx + r.range(-420, 420), z = cz + r.range(-160, 120);
@@ -266,10 +270,10 @@ export function buildMarina(ctx) {
 }
 
 // --- Alcatraz: the cellhouse, the lighthouse and its sweeping beam, the water tower -----------------
-export function buildAlcatraz(ctx) {
+export function buildAlcatraz(ctx: CityCtx) {
   const { group, updaters, night } = ctx;
   const [cx, cz] = ll(...SITES.alcatraz), ay = groundY(cx, cz);
-  const parts = [];
+  const parts: THREE.BufferGeometry[] = [];
   parts.push(rb(150, 10, 70, 5, 0x8aa868, cx - 5, ay - 10, cz + 2));
   // the cellhouse runs roughly north-south up the island's spine
   const ry = Math.PI / 2 - 0.25;
@@ -285,7 +289,7 @@ export function buildAlcatraz(ctx) {
   parts.push(cyl(6, 6, 9, 0xfbf6ec, wx, wg + 22, wz, 14), place(tint(new THREE.ConeGeometry(6.4, 3, 14), 0xd8ccb8), wx, wg + 32.5, wz));
   parts.push(rb(16, 9, 12, 0.8, 0xc9b49a, lx + ax * 8 + 10, lg - 2, lz + az * 8, ry));
   group.add(merged(parts, vc({ roughness: 0.85 }), { cast: false, receive: false }));
-  const trees = [];
+  const trees: Inst[] = [];
   for (let i = 0; i < 14; i++) { const t = -70 + i * 10, tx = cx + ax * t + bxn * 28, tz = cz + az * t + bzn * 28; trees.push([tx, groundY(tx, tz) - 1, tz, 0, 4, 4, 4, [0x5fa052, 0x6fae5a][i % 2]]); }
   group.add(instanced(new THREE.IcosahedronGeometry(1, 1).translate(0, 1, 0), vc({ roughness: 1, flatShading: true }), trees));
   const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff6d0, emissive: 0xfff0b0, emissiveIntensity: 0 });
@@ -303,9 +307,9 @@ export function buildAlcatraz(ctx) {
 
 // --- the Painted Ladies on Steiner St, facing Alamo Square -------------------------------------------
 const LADIES = [0xf2c1b0, 0xa8d0c8, 0xf6e3a1, 0xc8b8e0, 0xf7c6c7, 0xb8e0d2, 0xfde8c8];
-export function buildPaintedLadies(ctx) {
+export function buildPaintedLadies(ctx: CityCtx) {
   const { group } = ctx;
-  const parts = [];
+  const parts: THREE.BufferGeometry[] = [];
   const [ax, az] = ll(...SITES.ladiesN), [bx, bz] = ll(...SITES.ladiesS);
   for (let i = 0; i < 7; i++) {
     const u = (i + 0.5) / 7, x = lerp(ax, bx, u) + 8, z = lerp(az, bz, u), gy = groundY(x, z) - 1;

@@ -11,7 +11,7 @@ const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--ena
 let failed = false;
 for (const skin of (process.env.SKINS || 'office,sf,fine').split(',')) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-  const errors = [];
+  const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(`console: ${m.text()}`); });
   // OLLAMA_MODEL=mistral runs the coworkers on a local model instead of demo lines

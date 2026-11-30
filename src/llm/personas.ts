@@ -27,4 +27,4 @@ export const PERSONAS = [
     quips: ['Let’s all take a breath.', 'I think everyone has a point here.', 'Okay, but how are we all doing?'] },
 ];
 
-export function personaByKey(key) { return PERSONAS.find((p) => p.key === key) || PERSONAS[0]; }
+export function personaByKey(key: string) { return PERSONAS.find((p) => p.key === key) || PERSONAS[0]; }

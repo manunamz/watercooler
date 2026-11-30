@@ -2,42 +2,53 @@
 // It exists because browsers can't read most RSS feeds, article pages or LLM
 // endpoints cross-origin. It is meant to run on localhost only.
 
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 
 export const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Watercooler/0.1';
 const MAX_HTML = 700_000;
 const MAX_IMG = 8_000_000;
 
-class Lru {
+/** A small cache that drops the least recently used entry, and anything past its time. */
+class Lru<V> {
   max: number;
-  map: Map<string, any>;
+  map: Map<string, { value: V; expires: number }>;
 
-  constructor(max) { this.max = max; this.map = new Map(); }
-  get(k) {
+  constructor(max: number) { this.max = max; this.map = new Map(); }
+  get(k: string): V | undefined {
     const hit = this.map.get(k);
     if (!hit) return undefined;
     if (hit.expires < Date.now()) { this.map.delete(k); return undefined; }
     this.map.delete(k); this.map.set(k, hit);
     return hit.value;
   }
-  set(k, value, ttlMs) {
+  set(k: string, value: V, ttlMs: number) {
     this.map.set(k, { value, expires: Date.now() + ttlMs });
-    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
+    while (this.map.size > this.max) this.map.delete(this.map.keys().next().value!);
   }
 }
 
-const feedCache = new Lru(120);
-const metaCache = new Lru(2000);
-const imgCache = new Lru(300);
+/** What a page's meta tags say about it. */
+export interface PageMeta {
+  image: string;
+  description: string;
+  title: string;
+  site: string;
+}
 
-function httpUrl(raw) {
+const feedCache = new Lru<string>(120);
+const metaCache = new Lru<PageMeta>(2000);
+const imgCache = new Lru<{ type: string; body: Buffer }>(300);
+
+function httpUrl(raw: unknown) {
   try {
-    const u = new URL(raw);
+    const u = new URL(String(raw));
     return u.protocol === 'http:' || u.protocol === 'https:' ? u : null;
   } catch { return null; }
 }
 
-export async function fetchWithTimeout(url, opts = {}, ms = 12_000) {
+export async function fetchWithTimeout(url: string | URL, opts: RequestInit = {}, ms = 12_000) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
@@ -45,9 +56,9 @@ export async function fetchWithTimeout(url, opts = {}, ms = 12_000) {
   } finally { clearTimeout(t); }
 }
 
-export async function readCapped(res, cap) {
-  const reader = res.body.getReader();
-  const chunks = []; let size = 0;
+export async function readCapped(res: Response, cap: number) {
+  const reader = res.body!.getReader();
+  const chunks: Uint8Array[] = []; let size = 0;
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -57,13 +68,13 @@ export async function readCapped(res, cap) {
   return Buffer.concat(chunks);
 }
 
-function send(res, status, body, type = 'application/json', extra = {}) {
+function send(res: ServerResponse, status: number, body: unknown, type = 'application/json', extra: Record<string, string> = {}) {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', ...extra });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 
-function decodeEntities(s) {
-  return s.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos|#39);/gi, (m, e) => {
+function decodeEntities(s: string) {
+  return s.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos|#39);/gi, (m, e: string) => {
     const l = e.toLowerCase();
     if (l === 'amp') return '&'; if (l === 'lt') return '<'; if (l === 'gt') return '>';
     if (l === 'quot') return '"'; if (l === 'apos' || l === '#39') return "'";
@@ -73,7 +84,7 @@ function decodeEntities(s) {
   });
 }
 
-function metaTag(html, names) {
+function metaTag(html: string, names: string[]) {
   for (const name of names) {
     const re1 = new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${name}["'][^>]*?content=["']([^"']+)["']`, 'i');
     const re2 = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]*?(?:property|name|itemprop)=["']${name}["']`, 'i');
@@ -83,8 +94,8 @@ function metaTag(html, names) {
   return '';
 }
 
-export function parseMeta(html, base) {
-  const abs = (u) => { try { return u ? new URL(u, base).href : ''; } catch { return ''; } };
+export function parseMeta(html: string, base: string): PageMeta {
+  const abs = (u: string) => { try { return u ? new URL(u, base).href : ''; } catch { return ''; } };
   let image = metaTag(html, ['og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src', 'image']);
   if (!image) {
     const link = html.match(/<link[^>]+rel=["']image_src["'][^>]*href=["']([^"']+)["']/i);
@@ -99,7 +110,7 @@ export function parseMeta(html, base) {
   };
 }
 
-async function handleFeed(u, res) {
+async function handleFeed(u: URL, res: ServerResponse) {
   const key = u.href;
   let text = feedCache.get(key);
   if (text === undefined) {
@@ -111,7 +122,7 @@ async function handleFeed(u, res) {
   send(res, 200, text, 'text/plain; charset=utf-8');
 }
 
-async function handleMeta(u, res) {
+async function handleMeta(u: URL, res: ServerResponse) {
   const key = u.href;
   let meta = metaCache.get(key);
   if (meta === undefined) {
@@ -126,7 +137,7 @@ async function handleMeta(u, res) {
   send(res, 200, meta);
 }
 
-async function handleImg(u, res) {
+async function handleImg(u: URL, res: ServerResponse) {
   const key = u.href;
   let hit = imgCache.get(key);
   if (hit === undefined) {
@@ -140,23 +151,23 @@ async function handleImg(u, res) {
   res.end(hit.body);
 }
 
-function readJson(req) {
+function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 2_000_000) reject(new Error('body too large')); });
+    req.on('data', (c: Buffer) => { data += c; if (data.length > 2_000_000) reject(new Error('body too large')); });
     req.on('end', () => { try { resolve(JSON.parse(data || '{}')); } catch (e) { reject(e); } });
     req.on('error', reject);
   });
 }
 
 // Forwards an LLM request and streams the response straight back.
-async function handleLlm(req, res) {
-  const { url, headers = {}, body, method = 'POST' }: any = await readJson(req);
+async function handleLlm(req: IncomingMessage, res: ServerResponse) {
+  const { url, headers = {}, body, method = 'POST' } = await readJson(req) as { url?: unknown; headers?: Record<string, string>; body?: unknown; method?: string };
   const u = httpUrl(url);
   if (!u) return send(res, 400, { error: 'bad url' });
   const ctl = new AbortController();
   res.on('close', () => ctl.abort());
-  let r;
+  let r: Response;
   try {
     r = await fetch(u, {
       method,
@@ -165,15 +176,16 @@ async function handleLlm(req, res) {
       signal: ctl.signal,
     });
   } catch (e) {
-    return send(res, 502, { error: `could not reach ${u.host}: ${e.cause?.code || e.message}` });
+    const err = e as Error & { cause?: { code?: string } };
+    return send(res, 502, { error: `could not reach ${u.host}: ${err.cause?.code || err.message}` });
   }
   res.writeHead(r.status, { 'content-type': r.headers.get('content-type') || 'application/octet-stream', 'cache-control': 'no-store' });
   if (!r.body) return res.end();
-  Readable.fromWeb(r.body).on('error', () => res.end()).pipe(res);
+  Readable.fromWeb(r.body as WebReadableStream<Uint8Array>).on('error', () => res.end()).pipe(res);
 }
 
-const demoCache = {};
-async function handleDemoData(name, res) {
+const demoCache: Record<string, { at: number; body: string }> = {};
+async function handleDemoData(name: string, res: ServerResponse) {
   const hit = demoCache[name];
   if (!hit || Date.now() - hit.at > 30 * 60_000) {
     const { buildEdition, buildSocial } = await import('./pipeline.js');
@@ -183,9 +195,9 @@ async function handleDemoData(name, res) {
 }
 
 export function apiMiddleware() {
-  return async (req, res, next) => {
-    if (!req.url.startsWith('/api/')) return next?.();
-    const url = new URL(req.url, 'http://local');
+  return async (req: IncomingMessage, res: ServerResponse, next?: () => void) => {
+    if (!req.url!.startsWith('/api/')) return next?.();
+    const url = new URL(req.url!, 'http://local');
     try {
       if (url.pathname === '/api/health') return send(res, 200, { ok: true });
       if (url.pathname === '/api/llm' && req.method === 'POST') return await handleLlm(req, res);
@@ -198,7 +210,8 @@ export function apiMiddleware() {
       if (url.pathname === '/api/img') return await handleImg(target, res);
       send(res, 404, { error: 'not found' });
     } catch (e) {
-      if (!res.headersSent) send(res, 502, { error: e.name === 'AbortError' ? 'timeout' : e.message });
+      const err = e as Error;
+      if (!res.headersSent) send(res, 502, { error: err.name === 'AbortError' ? 'timeout' : err.message });
       else res.end();
     }
   };

@@ -4,7 +4,8 @@
 // driven by emotion targets, gaze, blinks and lip sync. Forward is +z.
 
 import * as THREE from 'three';
-import { EMOTIONS } from './emotions.js';
+import type { AgentSpec, Look, Temperament } from '../shared/types.js';
+import { EMOTIONS, type Emotion, type FaceTargets, type Pose } from './emotions.js';
 import { INK, toon } from './toon.js';
 import { clamp, damp, lerp, rng } from './util.js';
 
@@ -12,9 +13,9 @@ import { clamp, damp, lerp, rng } from './util.js';
 export const BEAN_COLORS = ['#ff8a5b', '#5bc0eb', '#9bc53d', '#b388eb', '#ffb400', '#f7aef8', '#06d6a0', '#ef476f', '#8ecae6', '#f4a261', '#90be6d', '#c9a0ff'];
 
 /** A color for the next bean that's well apart in hue from the ones already standing there. */
-export function distinctColor(want, taken) {
-  const hue = (c) => new THREE.Color(c).getHSL({ h: 0, s: 0, l: 0 }).h;
-  const gap = (c) => Math.min(...taken.map((t) => { const d = Math.abs(hue(c) - hue(t)); return Math.min(d, 1 - d); }), 1);
+export function distinctColor(want: string, taken: string[]): string {
+  const hue = (c: string) => new THREE.Color(c).getHSL({ h: 0, s: 0, l: 0 }).h;
+  const gap = (c: string) => Math.min(...taken.map((t) => { const d = Math.abs(hue(c) - hue(t)); return Math.min(d, 1 - d); }), 1);
   if (!taken.length || gap(want) > 0.08) return want;
   return [...BEAN_COLORS].sort((a, b) => gap(b) - gap(a))[0];
 }
@@ -30,18 +31,19 @@ export const LOOK_OPTIONS = {
   accents: ACCENTS,
   colors: BEAN_COLORS,
 };
-const EYE_SIZE = { round: 1, big: 1.18, small: 0.84, sleepy: 1 };
+const EYE_SIZE: Record<string, number> = { round: 1, big: 1.18, small: 0.84, sleepy: 1 };
 /** A mouth style is the face's resting offsets. */
-const MOUTH_REST = { smile: { smile: 0.05 }, grin: { smile: 0.32, width: 0.12 }, flat: { smile: -0.06 }, smirk: { smile: 0.15, mouthAsym: 0.4 }, open: { smile: 0.22, open: 0.12 } };
+const MOUTH_REST: Record<string, Partial<Record<FaceKey, number>>> = { smile: { smile: 0.05 }, grin: { smile: 0.32, width: 0.12 }, flat: { smile: -0.06 }, smirk: { smile: 0.15, mouthAsym: 0.4 }, open: { smile: 0.22, open: 0.12 } };
 
 /** The status light: what they're doing, in Agent Office's status colors. */
 export const STATUS_COLORS = { idle: '#8ecae6', thinking: '#ffd166', speaking: '#06d6a0', asking: '#ef476f' };
 
 /** A look from a seed, with whatever the player picked laid over it. */
-export function randomLook(seed, picked = {}) {
+export function randomLook(seed: number, picked: Partial<Look> = {}): Look {
   const r = rng(seed);
-  const pickKey = (o, weights?) => (weights ? r.pick(weights) : r.pick(Object.keys(o)));
-  const look: any = {
+  const pickKey = (o: Record<string, string>, weights?: string[]): string => (weights ? r.pick(weights) : r.pick(Object.keys(o)));
+  // `picked` is laid on last, as a field of its own
+  const look = {
     seed,
     color: r.pick(BEAN_COLORS),
     eyes: pickKey(LOOK_OPTIONS.eyes, ['round', 'round', 'round', 'big', 'big', 'small', 'sleepy']),
@@ -53,8 +55,8 @@ export function randomLook(seed, picked = {}) {
     glasses: r() < 0.3,
     height: r.range(0.94, 1.06),
     build: r.range(0.94, 1.1),
-  };
-  for (const [k, v] of Object.entries(picked || {})) if (v !== undefined && v !== null && v !== '') look[k] = v;
+  } as Look;
+  for (const [k, v] of Object.entries(picked || {})) if (v !== undefined && v !== null && v !== '') (look as unknown as Record<string, unknown>)[k] = v;
   look.picked = picked || {};
   return look;
 }
@@ -65,56 +67,80 @@ const MID = 0.55; // bean center
 const HALF = 0.15; // half the bean's straight part
 const MOUTH_SEG = 14;
 
-export class Character {
-  declare homeYaw: any;
-  declare spec: any;
-  declare arms: any;
-  declare asking: any;
-  declare bean: any;
-  declare blinkT: any;
-  declare blush: any;
-  declare body: any;
-  declare bulb: any;
-  declare bulbMat: any;
-  declare cup: any;
-  declare cupKind: any;
-  declare emotion: any;
-  declare eyes: any;
-  declare face: any;
-  declare feet: any;
-  declare gestureSeed: any;
-  declare hopT: any;
-  declare intensity: any;
-  declare look: any;
-  declare lookSmooth: any;
-  declare lookTarget: any;
-  declare mood: any;
-  declare mouth: any;
-  declare mouthG: any;
-  declare name: any;
-  declare nextBlink: any;
-  declare nextSaccade: any;
-  declare nextSip: any;
-  declare nodPulse: any;
-  declare reactionUntil: any;
-  declare root: any;
-  declare saccade: any;
-  declare sipT: any;
-  declare skinMat: any;
-  declare speaking: any;
-  declare status: any;
-  declare sweat: any;
-  declare t: any;
-  declare talk: any;
-  declare talkTarget: any;
-  declare teeth: any;
-  declare temperament: any;
-  declare thinking: any;
-  declare tongue: any;
-  declare upper: any;
-  declare voicePitch: any;
+type Status = keyof typeof STATUS_COLORS;
+type FaceKey = 'browIn' | 'browOut' | 'browAsym' | 'lidUp' | 'lidLow' | 'smile' | 'open' | 'width' | 'mouthAsym' | 'tilt' | 'nod' | 'lean' | 'blush' | 'sweat';
+/** What a coworker holds. */
+export type CupKind = 'paper' | 'mug' | 'latte';
+type Strip = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+type Add = <G extends THREE.BufferGeometry, M extends THREE.Material>(geo: G, mat: M, x: number, y: number, z: number, parent?: THREE.Object3D) => THREE.Mesh<G, M>;
 
-  constructor({ name, look, cup = 'paper', voicePitch = 1 }) {
+interface Eye {
+  s: number;
+  socket: THREE.Group;
+  pupil: THREE.Mesh;
+  upper: THREE.Mesh;
+  lowerPivot: THREE.Group;
+  browPivot: THREE.Group;
+  r: number;
+}
+
+interface Arm {
+  shoulder: THREE.Group;
+  x: number;
+  z: number;
+}
+
+export class Character {
+  /** Who they are in Settings; set when they're placed at the cooler. */
+  spec!: AgentSpec;
+  homeYaw = 0;
+  name: string;
+  look: Look;
+  voicePitch: number;
+  root: THREE.Group;
+  cupKind: CupKind;
+  t: number;
+  emotion: Emotion;
+  intensity: number;
+  mood: { emotion: Emotion; intensity: number };
+  reactionUntil: number;
+  face: Record<FaceKey, number>;
+  talk: number;
+  talkTarget: number;
+  speaking: boolean;
+  thinking: boolean;
+  asking: boolean;
+  lookTarget: THREE.Vector3;
+  lookSmooth: THREE.Vector3;
+  saccade: THREE.Vector2;
+  nextSaccade: number;
+  blinkT: number;
+  nextBlink: number;
+  sipT: number;
+  nextSip: number;
+  hopT: number;
+  gestureSeed: number;
+  status: Status;
+  nodPulse?: number;
+  temperament?: Temperament;
+  skinMat!: THREE.MeshToonMaterial;
+  body!: THREE.Group;
+  upper!: THREE.Group;
+  bean!: THREE.Mesh;
+  feet!: THREE.Mesh[];
+  eyes!: Eye[];
+  mouthG!: THREE.Group;
+  mouth!: Strip;
+  tongue!: Strip;
+  teeth!: Strip;
+  blush!: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[];
+  sweat!: THREE.Mesh<THREE.SphereGeometry, THREE.MeshToonMaterial>;
+  bulbMat!: THREE.MeshToonMaterial;
+  bulb!: THREE.Mesh;
+  arms!: Record<number, Arm>;
+  cup!: THREE.Group;
+
+  constructor({ name, look, cup = 'paper', voicePitch = 1 }: { name: string; look: Look; cup?: CupKind; voicePitch?: number }) {
     this.name = name;
     this.look = look;
     this.voicePitch = voicePitch;
@@ -163,7 +189,7 @@ export class Character {
     const upper = (this.upper = new THREE.Group());
     upper.position.y = -0.12;
     body.add(upper);
-    const add = (geo, mat, x, y, z, parent: THREE.Object3D = upper) => {
+    const add: Add = (geo, mat, x, y, z, parent = upper) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
       m.castShadow = true;
@@ -216,10 +242,10 @@ export class Character {
     mouthG.position.set(0, 0.53, R + 0.008);
     mouthG.scale.setScalar(2.3);
     upper.add(mouthG);
-    const strip = (color) => {
+    const strip = (color: number): Strip => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array((MOUTH_SEG + 1) * 2 * 3), 3));
-      const idx = [];
+      const idx: number[] = [];
       for (let i = 0; i < MOUTH_SEG; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
       g.setIndex(idx);
       const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
@@ -275,10 +301,10 @@ export class Character {
     cupG.scale.setScalar(1.5);
     this.arms[-1].shoulder.add(cupG);
 
-    this.root.traverse((o) => { if (o.isMesh) o.receiveShadow = false; });
+    this.root.traverse((o) => { if (o instanceof THREE.Mesh) o.receiveShadow = false; });
   }
 
-  buildAccessory(add, L) {
+  buildAccessory(add: Add, L: Look) {
     const acc = toon(L.accent);
     const ink = toon(INK);
     for (const slot of [L.hat, L.neck]) switch (slot) {
@@ -372,8 +398,8 @@ export class Character {
     }
   }
 
-  buildCup(g) {
-    const add = (geo, mat, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
+  buildCup(g: THREE.Group) {
+    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, y = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); return m; };
     if (this.cupKind === 'mug') {
       const mug = toon('#f0e8d8');
       add(new THREE.CylinderGeometry(0.04, 0.038, 0.09, 16), mug);
@@ -388,10 +414,10 @@ export class Character {
     }
   }
 
-  setTemperament(t) { this.temperament = t; }
+  setTemperament(t: Temperament) { this.temperament = t; }
 
   // Speaker's own feeling: sticks as the mood for a while.
-  feel(emotion, intensity = 0.6) {
+  feel(emotion: Emotion, intensity = 0.6) {
     this.emotion = emotion;
     this.intensity = clamp(intensity, 0, 1);
     this.mood = { emotion, intensity: this.intensity * 0.55 };
@@ -400,7 +426,7 @@ export class Character {
   }
 
   // A brief reaction (listener), decays back to mood.
-  react(emotion, intensity = 0.5, secs = 3.5) {
+  react(emotion: Emotion, intensity = 0.5, secs = 3.5) {
     this.emotion = emotion;
     this.intensity = clamp(intensity, 0, 1);
     this.reactionUntil = this.t + secs;
@@ -408,9 +434,9 @@ export class Character {
     if ((emotion === 'excited' || emotion === 'shocked') && intensity > 0.6 && Math.random() < 0.6) this.hopT = 0;
   }
 
-  setLook(v) { this.lookTarget.copy(v); }
+  setLook(v: THREE.Vector3) { this.lookTarget.copy(v); }
 
-  mouthFor(ch) {
+  mouthFor(ch: string) {
     if (!ch || /\s/.test(ch)) return 0.05;
     if (/[.,!?;:—–-]/.test(ch)) return 0;
     const c = ch.toLowerCase();
@@ -422,9 +448,9 @@ export class Character {
     return 0.3 + Math.random() * 0.15;
   }
 
-  setTalkChar(ch) { this.talkTarget = this.mouthFor(ch); }
+  setTalkChar(ch: string) { this.talkTarget = this.mouthFor(ch); }
 
-  setStatus(status) {
+  setStatus(status: Status) {
     if (status === this.status) return;
     this.status = status;
     const c = new THREE.Color(STATUS_COLORS[status] || STATUS_COLORS.idle);
@@ -432,7 +458,7 @@ export class Character {
     this.bulbMat.emissive.copy(c).multiplyScalar(0.6);
   }
 
-  update(dt) {
+  update(dt: number) {
     this.t += dt;
     const t = this.t;
 
@@ -442,11 +468,11 @@ export class Character {
       this.mood.intensity = Math.max(0, this.mood.intensity - dt * 0.01);
     }
     if (this.thinking) { emo = 'thoughtful'; inten = Math.max(inten, 0.7); }
-    const target = EMOTIONS[emo] || {};
+    const target: FaceTargets = EMOTIONS[emo] || {};
     const f = this.face;
     const rest = MOUTH_REST[this.look.mouth] || MOUTH_REST.smile;
     const sleepy = this.look.eyes === 'sleepy' ? 0.38 : 0;
-    for (const k of Object.keys(f)) {
+    for (const k of Object.keys(f) as FaceKey[]) {
       const base = (rest[k] || 0) + (k === 'lidUp' ? sleepy : 0);
       f[k] = damp(f[k], base + (target[k] || 0) * inten, 6, dt);
     }
@@ -540,7 +566,7 @@ export class Character {
     for (const foot of this.feet) foot.position.y = 0.1 + hop * 0.4;
   }
 
-  updateArms(dt, pose) {
+  updateArms(dt: number, pose: Pose) {
     const t = this.t;
     const g = Math.sin(t * 2.6 + this.gestureSeed), g2 = Math.sin(t * 1.7 + this.gestureSeed * 2);
     // [forward swing (-), outward lift (+)] for the cup arm (right) and the free arm (left)
@@ -564,8 +590,8 @@ export class Character {
     this.cup.rotation.set(-R0.x, 0, R0.z);
   }
 
-  updateMouth(smile, open, width, asym) {
-    const set = (geo, topOff, botFn) => {
+  updateMouth(smile: number, open: number, width: number, asym: number) {
+    const set = (geo: THREE.BufferGeometry, topOff: number, botFn: (u: number, yTop: number) => number) => {
       const p = geo.attributes.position.array;
       for (let i = 0; i <= MOUTH_SEG; i++) {
         const u = (i / MOUTH_SEG) * 2 - 1;
@@ -580,19 +606,19 @@ export class Character {
       }
       geo.attributes.position.needsUpdate = true;
     };
-    const depth = (u) => Math.pow(Math.max(0, 1 - u * u), 0.75);
-    const low = (u, yTop) => yTop - 0.003 - open * 0.03 * depth(u) - Math.max(0, smile) * open * 0.006 * depth(u);
+    const depth = (u: number) => Math.pow(Math.max(0, 1 - u * u), 0.75);
+    const low = (u: number, yTop: number) => yTop - 0.003 - open * 0.03 * depth(u) - Math.max(0, smile) * open * 0.006 * depth(u);
     set(this.mouth.geometry, 0, low);
     // the tongue fills the bottom of an open mouth; teeth peek from the top
-    set(this.tongue.geometry, 0, (u, yTop) => low(u, yTop) + (open > 0.15 ? Math.min(open * 0.012, 0.008) * depth(u) : 0));
+    set(this.tongue.geometry, 0, (u: number, yTop: number) => low(u, yTop) + (open > 0.15 ? Math.min(open * 0.012, 0.008) * depth(u) : 0));
     const tg = this.tongue.geometry.attributes.position.array, mg = this.mouth.geometry.attributes.position.array;
     for (let i = 0; i <= MOUTH_SEG; i++) { tg[i * 6 + 1] = tg[i * 6 + 4]; tg[i * 6 + 4] = mg[i * 6 + 4]; }
     this.tongue.geometry.attributes.position.needsUpdate = true;
-    set(this.teeth.geometry, -0.0004, (u, yTop) => yTop - Math.min(open * 0.03, 0.005) * depth(u) * (open > 0.2 ? 1 : 0));
+    set(this.teeth.geometry, -0.0004, (u: number, yTop: number) => yTop - Math.min(open * 0.03, 0.005) * depth(u) * (open > 0.2 ? 1 : 0));
   }
 
   /** Between the eyes: where others look and the camera aims. */
-  headWorld(out = new THREE.Vector3()) { return this.eyes[0].socket.parent.localToWorld(out.set(0, 0.7, 0.2)); }
+  headWorld(out = new THREE.Vector3()) { return this.eyes[0].socket.parent!.localToWorld(out.set(0, 0.7, 0.2)); }
 
   /** Just over the antenna light, for the name tag and bubbles. */
   topWorld(out = new THREE.Vector3()) { return this.bulb.getWorldPosition(out).add(new THREE.Vector3(0, 0.12, 0)); }

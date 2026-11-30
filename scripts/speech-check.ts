@@ -1,14 +1,19 @@
 // Downloads Kokoro + Whisper in headless Chromium, has Kokoro say a sentence,
 // then has Whisper transcribe it back. Usage: yarn dev, then node --import tsx scripts/speech-check.ts
 import { chromium } from 'playwright';
+import type { Audio } from '../src/audio.js';
+import type { Speech } from '../src/speech/speech.js';
+
+/** The handles the page leaves on window for scripts like this one (see src/main.ts). */
+type Handles = { __watercooler: { speech: Speech; audio: Audio } };
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.log('pageerror', e.message)); page.on('console', (m) => console.log('console', m.type(), m.text().slice(0, 400)));
 await page.goto(process.argv[2] || 'http://localhost:5333/');
-await page.waitForFunction(() => (window as any).__watercooler);
+await page.waitForFunction(() => (window as unknown as Handles).__watercooler);
 const out = await page.evaluate(async () => {
-  const { speech, audio } = (window as any).__watercooler;
+  const { speech, audio } = (window as unknown as Handles).__watercooler;
   audio.unlock();
   const t0 = performance.now();
   await speech.loadTts();

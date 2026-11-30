@@ -5,9 +5,10 @@
 import * as THREE from 'three';
 import { canvasTexture, cyl, place, radialSprite, tint, vc } from '../../util.js';
 import { GROUND, SEA, ll } from './geo.js';
-import { rb, mergeGeos } from './kit.js';
+import { rb, mergeGeos, type CityCtx } from './kit.js';
+import type { Quality } from '../../../shared/types.js';
 
-export function buildBlimp(ctx) {
+export function buildBlimp(ctx: CityCtx) {
   const [bx0, bz0] = ll(37.8085, -122.4300); // over the bay off Fort Mason
   const { group, updaters, night } = ctx;
   const g = new THREE.Group();
@@ -18,7 +19,7 @@ export function buildBlimp(ctx) {
   });
   const env = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16).scale(9, 9, 30), new THREE.MeshStandardMaterial({ map: skin, roughness: 0.6, emissive: 0xffffff, emissiveMap: skin, emissiveIntensity: 0 }));
   g.add(env);
-  const parts = [];
+  const parts: THREE.BufferGeometry[] = [];
   for (const [rx, ry] of [[0, 0], [0, Math.PI / 2], [0, Math.PI], [0, -Math.PI / 2]]) {
     const fin = new THREE.BoxGeometry(0.8, 9, 7).translate(0, 7.5, 0);
     fin.rotateZ(ry); fin.translate(0, 0, -24);
@@ -48,7 +49,7 @@ export function buildBlimp(ctx) {
   return { envMat };
 }
 
-export function buildPlane(ctx) {
+export function buildPlane(ctx: CityCtx) {
   const { group, updaters } = ctx;
   const parts = [
     tint(new THREE.CapsuleGeometry(2, 30, 4, 10).rotateX(Math.PI / 2), 0xfff8ee),
@@ -77,12 +78,12 @@ export function buildPlane(ctx) {
 
 // Karl the Fog: banks of squashed white billows that pile up on the headlands and spill through
 // the Gate under the bridge, drifting east and breathing slowly. A few soft sprites fill them in.
-export function buildFog(ctx, quality, gx, gz) {
+export function buildFog(ctx: CityCtx, quality: Quality, gx: number, gz: number) {
   const { group, updaters, r } = ctx;
-  const banks = [];
+  const banks: THREE.Mesh[] = [];
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, depthWrite: false, roughness: 1, fog: true });
-  const mkBank = (cx, cy, cz, len, wid, h, n) => {
-    const geos = [];
+  const mkBank = (cx: number, cy: number, cz: number, len: number, wid: number, h: number, n: number) => {
+    const geos: THREE.BufferGeometry[] = [];
     for (let i = 0; i < n; i++) {
       const u = r.range(-0.5, 0.5), v = r.range(-0.5, 0.5);
       const rad = r.range(0.5, 1) * h;
@@ -114,7 +115,7 @@ export function buildFog(ctx, quality, gx, gz) {
   });
   // wisps: soft sprites trailing off the banks
   const tex = radialSprite('rgba(255,255,255,0.8)', 'rgba(255,255,255,0)', 128);
-  const wisps = [];
+  const wisps: THREE.Sprite[] = [];
   for (let i = 0; i < (quality === 'low' ? 14 : 30); i++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: r.range(0.3, 0.55), fog: true }));
     const x = r.range(gx - 1700, gx + 900), z = r.range(gz - 700, gz + 700);

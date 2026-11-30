@@ -2,22 +2,26 @@
 // No network and no keys: fetch is stubbed. `yarn test:live` checks the real APIs.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ChatBody } from '../src/llm/providers.js';
+import type { Provider } from '../src/shared/types.js';
 
-const calls = [];
-let replies = [];
-globalThis.fetch = (async (url, opts: any = {}) => {
+/** A request the stubbed fetch saw. */
+interface Call { url: string; method: string; headers: Record<string, string>; body: ChatBody }
+const calls: Call[] = [];
+let replies: Response[] = [];
+globalThis.fetch = (async (url: string | URL, opts: RequestInit = {}) => {
   if (String(url).startsWith('/api/')) throw new TypeError('no local server in tests');
-  calls.push({ url: String(url), method: opts.method || 'GET', headers: opts.headers || {}, body: opts.body ? JSON.parse(opts.body) : null });
+  calls.push({ url: String(url), method: opts.method || 'GET', headers: (opts.headers || {}) as Record<string, string>, body: opts.body ? JSON.parse(String(opts.body)) : null });
   const r = replies.shift() || sse([]);
   return r;
 }) as typeof fetch;
 
-function sse(events, status = 200) {
+function sse(events: unknown[], status = 200) {
   const text = events.map((e) => `data: ${typeof e === 'string' ? e : JSON.stringify(e)}\n\n`).join('');
   return new Response(text, { status, headers: { 'content-type': 'text/event-stream' } });
 }
-const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
-const anthropicText = (...parts) => sse([
+const json = (obj: unknown, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
+const anthropicText = (...parts: string[]) => sse([
   { type: 'message_start', message: { id: 'm' } },
   { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } },
   { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hmm' } },
@@ -26,11 +30,11 @@ const anthropicText = (...parts) => sse([
   { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
   { type: 'message_stop' },
 ]);
-const openaiText = (...parts) => sse([...parts.map((t) => ({ choices: [{ delta: { content: t } }] })), '[DONE]']);
+const openaiText = (...parts: string[]) => sse([...parts.map((t) => ({ choices: [{ delta: { content: t } }] })), '[DONE]']);
 
 const { streamChat, listModels, testProvider, TEMPLATES } = await import('../src/llm/providers.js');
-const read = async (gen) => { let s = ''; for await (const p of gen) s += p; return s; };
-const tpl = (key, extra = {}) => ({ ...TEMPLATES.find((t) => t.key === key), apiKey: 'k', ...extra });
+const read = async (gen: AsyncIterable<string>) => { let s = ''; for await (const p of gen) s += p; return s; };
+const tpl = (key: string, extra: Partial<Provider> = {}): Provider => ({ id: key, ...TEMPLATES.find((t) => t.key === key)!, apiKey: 'k', ...extra });
 const ask = { system: 'sys', prompt: 'hi', temperature: 0.95 };
 
 beforeEach(() => { calls.length = 0; replies = []; });
@@ -49,7 +53,7 @@ for (const model of CURRENT_CLAUDE) {
     assert.equal(headers['anthropic-dangerous-direct-browser-access'], 'true');
     for (const k of ['temperature', 'top_p', 'top_k', 'thinking']) assert.ok(!(k in body), `${k} must not be sent`);
     assert.deepEqual(body.output_config, { effort: 'low' });
-    assert.ok(body.max_tokens >= 2048, 'thinking needs room in max_tokens');
+    assert.ok(body.max_tokens! >= 2048, 'thinking needs room in max_tokens');
     assert.equal(body.stream, true);
     assert.equal(body.system, 'sys');
     assert.deepEqual(body.messages, [{ role: 'user', content: 'hi' }]);
@@ -60,7 +64,7 @@ test('anthropic: server-side refusal fallback only where it exists', async () =>
   for (const [model, has] of <[string, boolean][]>[['claude-opus-5-5', true], ['claude-sonnet-5-5', true], ['claude-fable-5-1', true], ['claude-haiku-5-5', false], ['claude-opus-4-8', false]]) {
     replies.push(anthropicText('ok'));
     await read(streamChat(tpl('anthropic'), model, ask));
-    const { headers, body } = calls.at(-1);
+    const { headers, body } = calls.at(-1)!;
     assert.equal(body.fallbacks === 'default', has, model);
     assert.equal(headers['anthropic-beta'] === 'server-side-fallback-2026-07-01', has, model);
   }
@@ -114,7 +118,7 @@ test('anthropic: listing models', async () => {
 test('anthropic: Test button allows a thinking model room to answer', async () => {
   replies.push(anthropicText('ok'));
   assert.equal(await testProvider(tpl('anthropic'), 'claude-opus-5-5'), 'ok');
-  assert.ok(calls[0].body.max_tokens >= 2048);
+  assert.ok(calls[0].body.max_tokens! >= 2048);
 });
 
 const OPENAI_COMPATIBLE = [
@@ -129,7 +133,7 @@ const OPENAI_COMPATIBLE = [
 for (const [key, model, url] of OPENAI_COMPATIBLE) {
   test(`${key}: chat completions request`, async () => {
     replies.push(openaiText('Hey', '!'));
-    const local = TEMPLATES.find((t) => t.key === key).local;
+    const local = TEMPLATES.find((t) => t.key === key)!.local;
     const out = await read(streamChat(tpl(key, local ? { apiKey: '' } : {}), model, ask));
     assert.equal(out, 'Hey!');
     const c = calls[0];
@@ -153,7 +157,7 @@ for (const model of ['o3-mini', 'o4-mini', 'gpt-5', 'gpt-5-mini', 'openai/gpt-5'
     const { body } = calls[0];
     assert.ok(!('temperature' in body));
     assert.ok(!('max_tokens' in body));
-    assert.ok(body.max_completion_tokens >= 2048);
+    assert.ok(body.max_completion_tokens! >= 2048);
   });
 }
 

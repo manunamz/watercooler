@@ -3,16 +3,18 @@
 // the same lot under a red sky with burnt snags, a burning ridge and rising smoke.
 
 import * as THREE from 'three';
-import { box, merged, place, radialSprite, skyDome, tint, vc } from '../../util.js';
+import { box, merged, place, radialSprite, skyDome, tint, vc, type Rng } from '../../util.js';
 import { ball, car, cylAt, rbox, shade, tree } from './kit.js';
 import { lotTex } from './textures.js';
 
 const GROUND = -0.6;
 
-export function buildOutside({ fine, r, quality, flameMaterial }) {
+type Updater = (dt: number, t: number) => void;
+
+export function buildOutside({ fine, r, quality, flameMaterial }: { fine: boolean; r: Rng; quality: string; flameMaterial: () => THREE.ShaderMaterial }) {
   const group = new THREE.Group();
-  const updaters = [];
-  const parts = [];
+  const updaters: Updater[] = [];
+  const parts: THREE.BufferGeometry[] = [];
 
   const sky = fine
     ? skyDome(300, { top: 0x3c0c0a, mid: 0xa82a14, bottom: 0x2a0c06, sunDir: new THREE.Vector3(1, 0.12, -0.35), sunColor: 0xffb060, sunSize: 0.06, glow: 0.7 })
@@ -55,13 +57,13 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
       tree(parts, x, GROUND, z, 0.9 + r() * 0.8, r() < 0.35 ? 'pine' : 'round', r() < 0.5 ? [0x5fb760, 0x3f8f45, 0x7cc46a] : [0x7cc46a, 0x5fb760, 0x3f8f45]);
     }
     // the office park across the way: two pastel blocks with window bands
-    for (const [bx, bz, w, h, col] of [[56, -16, 18, 10, 0xe07a5f], [62, 12, 24, 14, 0xffd6a5]]) {
+    for (const [bx, bz, w, h, col] of [[56, -16, 18, 10, 0xe07a5f], [62, 12, 24, 14, 0xffd6a5]] as const) {
       parts.push(rbox(10, h, w, col, bx, GROUND, bz, 0, 0.6, 2));
       for (let fl = 0; fl < Math.floor(h / 3.2); fl++) parts.push(rbox(0.2, 1.4, w - 2, 0x8ecae6, bx - 5.02, GROUND + 1.4 + fl * 3.2, bz, 0, 0.08, 1));
       parts.push(rbox(10.4, 0.4, w + 0.4, shade(col, -0.1), bx, GROUND + h, bz, 0, 0.1, 1));
     }
     // hills
-    for (const [x, z, rad, col] of [[110, -50, 40, 0x7cc46a], [120, 20, 50, 0x8fd16a], [100, 70, 34, 0x6bb85e]]) parts.push(ball(rad, col, x, GROUND - rad * 0.55, z, 1, 0.6, 1, [24, 12]));
+    for (const [x, z, rad, col] of [[110, -50, 40, 0x7cc46a], [120, 20, 50, 0x8fd16a], [100, 70, 34, 0x6bb85e]] as const) parts.push(ball(rad, col, x, GROUND - rad * 0.55, z, 1, 0.6, 1, [24, 12]));
   } else {
     // burnt snags and a smouldering ridge
     for (let i = 0; i < 46; i++) {
@@ -80,7 +82,7 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
 
   if (!fine) {
     // a car looking for a spot, forever
-    const drive = [];
+    const drive: THREE.BufferGeometry[] = [];
     car(drive, 0, 0, 0, 0, 0xff8a5b);
     const mover = merged(drive, vc({ roughness: 0.6 }), { cast: false, receive: false });
     group.add(mover);
@@ -92,10 +94,10 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
       mover.rotation.y = -Math.PI / 2;
     });
     // clouds: puffy clusters drifting past
-    const clouds = [];
+    const clouds: THREE.Object3D[] = [];
     const cloudMat = vc({ roughness: 1 });
     for (let i = 0; i < (quality === 'low' ? 5 : 9); i++) {
-      const puffs = [];
+      const puffs: THREE.BufferGeometry[] = [];
       const n = 4 + Math.floor(r() * 3);
       for (let k = 0; k < n; k++) puffs.push(ball(2 + r() * 1.6, k % 2 ? 0xffffff : 0xf4f8ff, (k - n / 2) * 2.2, r() * 1.2, r.range(-1, 1), 1, 0.75, 1, [10, 7]));
       const c = merged(puffs, cloudMat, { cast: false, receive: false });
@@ -107,7 +109,7 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
     updaters.push((dt) => { for (const c of clouds) { c.position.z += c.userData.v * dt; if (c.position.z > 100) c.position.z = -100; } });
   } else {
     // the ridge is burning; smoke climbs off it
-    const flames = [];
+    const flames: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
     for (let i = 0; i < 9; i++) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(6 + r() * 6, 5 + r() * 5), flameMaterial());
       m.position.set(r.range(40, 70), GROUND + 2.5 + r() * 3, r.range(-40, 40));
@@ -119,7 +121,7 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
     carFlame.position.set(17, GROUND + 2.0, -2.2); carFlame.rotation.y = -Math.PI / 2;
     group.add(carFlame); flames.push(carFlame);
     const plumeTex = radialSprite('rgba(30,14,10,0.8)', 'rgba(30,14,10,0)');
-    const plumes = [];
+    const plumes: THREE.Sprite[] = [];
     for (let i = 0; i < (quality === 'low' ? 10 : 22); i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: plumeTex, transparent: true, depthWrite: false, fog: false }));
       const src = flames[i % flames.length].position;
@@ -129,7 +131,7 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
     updaters.push((dt, t) => {
       for (const f of flames) f.material.uniforms.time.value = t;
       for (const s of plumes) {
-        const u = s.userData; u.life += dt * 0.05; if (u.life > 1) u.life -= 1;
+        const u = s.userData as { src: THREE.Vector3; life: number }; u.life += dt * 0.05; if (u.life > 1) u.life -= 1;
         const k = u.life;
         s.position.set(u.src.x + k * 4, u.src.y + k * 22, u.src.z + k * 10);
         const sc = 4 + k * 18; s.scale.set(sc, sc, 1);
@@ -138,5 +140,5 @@ export function buildOutside({ fine, r, quality, flameMaterial }) {
     });
   }
 
-  return { group, update: (dt, t) => { for (const u of updaters) u(dt, t); } };
+  return { group, update: (dt: number, t: number) => { for (const u of updaters) u(dt, t); } };
 }

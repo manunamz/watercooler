@@ -6,8 +6,10 @@
 import * as THREE from 'three';
 import { canvasTexture, rng, tint, vc } from '../../util.js';
 import { COMPOSE, GROUND, SEA, demGrid, groundY, inView, isWater, rawElev, surfaceY, toWorld } from './geo.js';
-import { instanced, mergeGeos } from './kit.js';
+import { instanced, mergeGeos, type CityCtx, type Inst, type Ring, type Vec } from './kit.js';
 import { buildDressedBuildings } from './dress.js';
+import type { CityData } from './data.js';
+import type { Exclusion } from './sites.js';
 
 // facade paints for the taller buildings (wall, glass, window share of a bay and a storey)
 export const PAINTS = [
@@ -22,10 +24,11 @@ export const PAINTS = [
   { wall: '#4f8a8a', glass: '#a2e0dc', wide: 0.9, tall: 0.8, glassy: true },
   { wall: '#8aa6c2', glass: '#d6ecfa', wide: 0.9, tall: 0.8, glassy: true },
 ];
+type Paint = (typeof PAINTS)[number];
 const STONE = [0, 1, 2, 3, 4, 5, 6], GLASSY = [7, 8, 9];
 
 // pastel walls for the low buildings, by class (house, apartments, commercial, office, civic, church, industrial, small, other)
-const LOW = {
+const LOW: Record<string, number[]> = {
   house: [0xb8e0d2, 0xf6e3a1, 0xf7c6c7, 0xbcd7f0, 0xd8c8f0, 0xf9d0a8, 0xf4efe2, 0xc8e6b0, 0xf2b8a0, 0xfff4d8, 0xa8d0e0],
   apartments: [0xf1e3c8, 0xe9d8c0, 0xf4c8b0, 0xf4e3b0, 0xd8e4ec, 0xe8d0d8, 0xd0e4d4],
   commercial: [0xf4e3b0, 0xf1dccb, 0xe8b4a0, 0xbcd6c4, 0xf7d6c0],
@@ -40,10 +43,10 @@ const ROOFS = [0x8a5a4a, 0x6a6a72, 0x9a7a6a, 0x5a5a62, 0xb87a5a, 0x7a6a5e];
 const FLATROOF = [0xe8e0d4, 0xd8d2c8, 0xcfd6dc, 0xe4d8c4, 0xd4ccc0];
 
 // ground paint colors (multiplied by the terrain's own color)
-const AREA_COL = { park: '#9fd08a', wood: '#6fae5a', scrub: '#b8c47a', grass: '#a8d48e', beach: '#f6e6bc', water: '#5aa2c8', pier: '#cdbba0', golf: '#9ed88a', cemetery: '#b4d09c', pitch: '#8cca78', rock: '#c8bca8', parking: '#e4dccf' };
-const STREET_W = { motorway: 20, primary: 16, secondary: 13, residential: 10, service: 5, pedestrian: 7, footway: 2, steps: 3, cable: 2.4, pier: 9 };
+const AREA_COL: Record<string, string> = { park: '#9fd08a', wood: '#6fae5a', scrub: '#b8c47a', grass: '#a8d48e', beach: '#f6e6bc', water: '#5aa2c8', pier: '#cdbba0', golf: '#9ed88a', cemetery: '#b4d09c', pitch: '#8cca78', rock: '#c8bca8', parking: '#e4dccf' };
+const STREET_W: Record<string, number> = { motorway: 20, primary: 16, secondary: 13, residential: 10, service: 5, pedestrian: 7, footway: 2, steps: 3, cable: 2.4, pier: 9 };
 
-function facadeTex(p) {
+function facadeTex(p: Paint) {
   return canvasTexture(256, 256, (g, w) => {
     g.fillStyle = p.wall; g.fillRect(0, 0, w, w);
     const ww = 64 * p.wide, wh = 64 * p.tall;
@@ -58,7 +61,7 @@ function facadeTex(p) {
     }
   });
 }
-function litTex(seed, p) {
+function litTex(seed: number, p: Paint) {
   const r = rng(seed);
   return canvasTexture(256, 256, (g, w) => {
     g.fillStyle = '#000'; g.fillRect(0, 0, w, w);
@@ -92,20 +95,21 @@ function lowLitTex() {
   });
 }
 
-const hash = (i) => { let h = i | 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const hash = (i: number) => { let h = i | 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 // --- geometry accumulators ---------------------------------------------------------------------------
 class Acc {
-  declare c: any;
-  declare n: any;
-  declare p: any;
-  declare uv: any;
+  p: number[];
+  n: number[];
+  c: number[];
+  uv: number[] | null;
 
   constructor(uv = true) { this.p = []; this.n = []; this.c = []; this.uv = uv ? [] : null; }
-  tri(a, b, c, n, col, ua?, ub?, uc?) {
+  /** One triangle: corners, a normal, a color per corner, and uvs (needed when this one has them). */
+  tri(a: Vec, b: Vec, c: Vec, n: Vec, col: readonly Vec[], ua?: Vec, ub?: Vec, uc?: Vec) {
     this.p.push(...a, ...b, ...c); this.n.push(...n, ...n, ...n);
     this.c.push(...col[0], ...col[1], ...col[2]);
-    if (this.uv) this.uv.push(...ua, ...ub, ...uc);
+    if (this.uv) this.uv.push(...ua!, ...ub!, ...uc!);
   }
   get count() { return this.p.length / 3; }
   geometry() {
@@ -117,19 +121,19 @@ class Acc {
     return g;
   }
 }
-const C3 = (hex, f = 1) => { const c = new THREE.Color(hex); return [c.r * f, c.g * f, c.b * f]; };
+const C3 = (hex: THREE.ColorRepresentation, f = 1) => { const c = new THREE.Color(hex); return [c.r * f, c.g * f, c.b * f]; };
 
 // The landmark sites: their OSM footprints are skipped and the hand-made models stand in.
-export function isExcluded(x, z, excl) {
+export function isExcluded(x: number, z: number, excl: Exclusion[]) {
   for (const e of excl) if ((x - e.x) ** 2 + (z - e.z) ** 2 < e.r * e.r) return true;
   return false;
 }
 
 // ---------------------------------------------------------------------------------------------------
-export function buildCityFromData(ctx, data, excl) {
+export function buildCityFromData(ctx: CityCtx, data: CityData, excl: Exclusion[]) {
   const { group, night, quality } = ctx;
   const low = quality === 'low', high = quality === 'high';
-  const stats: any = {};
+  const stats: { buildings?: ReturnType<typeof buildDressedBuildings>; trees?: ReturnType<typeof buildTrees> } = {};
   const ground = buildGround(ctx, data, low, high);
   const streets = streetPolylines(data);
   // every footprint dressed for its neighborhood (see dress.ts)
@@ -141,8 +145,8 @@ export function buildCityFromData(ctx, data, excl) {
 }
 
 // --- the ground: terrain mesh (fine near, coarse far) wearing a painted map ------------------------
-function axis(lo, hi, fineLo, fineHi, fine, coarse) {
-  const out = [];
+function axis(lo: number, hi: number, fineLo: number, fineHi: number, fine: number, coarse: number) {
+  const out: number[] = [];
   let v = lo;
   while (v < hi) {
     out.push(v);
@@ -158,8 +162,10 @@ function axis(lo, hi, fineLo, fineHi, fine, coarse) {
 
 // near texture rectangle (city space), where the ground gets its detailed map
 const NEAR = { x0: -8400, x1: 1600, z0: -5400, z1: 1600 };
+/** A rectangle of city space. */
+type Rect = typeof NEAR;
 
-function buildGround(ctx, data, low, high) {
+function buildGround(ctx: CityCtx, data: CityData, low: boolean, high: boolean) {
   const { group, night } = ctx;
   const G = demGrid();
   const X0 = G.x0, X1 = G.x0 + (G.w - 1) * G.step, Z0 = G.z0, Z1 = G.z0 + (G.h - 1) * G.step;
@@ -176,14 +182,14 @@ function buildGround(ctx, data, low, high) {
     const ui = Math.floor((x - X0) / UC), uj = Math.floor((z - Z0) / UC);
     if (ui >= 0 && uj >= 0 && ui < uw && uj < uh) urban[uj * uw + ui] += 1;
   }
-  const urbanAt = (x, z) => {
+  const urbanAt = (x: number, z: number) => {
     const fx = (x - X0) / UC - 0.5, fz = (z - Z0) / UC - 0.5, i = Math.floor(fx), j = Math.floor(fz);
     let s = 0;
     for (let dj = -1; dj <= 2; dj++) for (let di = -1; di <= 2; di++) { const ii = i + di, jj = j + dj; if (ii >= 0 && jj >= 0 && ii < uw && jj < uh) s += Math.min(urban[jj * uw + ii], 6) / (1 + Math.hypot(ii - fx, jj - fz)); }
     return Math.min(1, s / 10);
   };
   const cream = new THREE.Color(0xf6eee2), gold = new THREE.Color(0xdcc27c), green = new THREE.Color(0x8ab868), sand = new THREE.Color(0xf2e2b8), floor = new THREE.Color(0x7aa8bc);
-  const nz = (x, z) => Math.sin(x * 0.0021 + Math.sin(z * 0.0017) * 2) * 0.5 + Math.sin(z * 0.0031 - x * 0.0013) * 0.5;
+  const nz = (x: number, z: number) => Math.sin(x * 0.0021 + Math.sin(z * 0.0017) * 2) * 0.5 + Math.sin(z * 0.0031 - x * 0.0013) * 0.5;
 
   const W = xs.length, H = zs.length;
   const pos = new Float32Array(W * H * 3), col = new Float32Array(W * H * 3), uvN = new Float32Array(W * H * 2), uvF = new Float32Array(W * H * 2);
@@ -202,13 +208,13 @@ function buildGround(ctx, data, low, high) {
     uvN[k * 2] = (x - NEAR.x0) / (NEAR.x1 - NEAR.x0); uvN[k * 2 + 1] = 1 - (z - NEAR.z0) / (NEAR.z1 - NEAR.z0);
     uvF[k * 2] = (x - X0) / (X1 - X0); uvF[k * 2 + 1] = 1 - (z - Z0) / (Z1 - Z0);
   }
-  const inNear = (i, j) => xs[i] >= NEAR.x0 - 1e-6 && xs[i + 1] <= NEAR.x1 + 1e-6 && zs[j] >= NEAR.z0 - 1e-6 && zs[j + 1] <= NEAR.z1 + 1e-6;
-  const idxN = [], idxF = [];
+  const inNear = (i: number, j: number) => xs[i] >= NEAR.x0 - 1e-6 && xs[i + 1] <= NEAR.x1 + 1e-6 && zs[j] >= NEAR.z0 - 1e-6 && zs[j + 1] <= NEAR.z1 + 1e-6;
+  const idxN: number[] = [], idxF: number[] = [];
   for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) {
     const a = j * W + i, b = a + 1, d = a + W, e = d + 1;
     (inNear(i, j) ? idxN : idxF).push(a, d, b, b, d, e);
   }
-  const mk = (idx, uv) => {
+  const mk = (idx: number[], uv: Float32Array) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -230,9 +236,9 @@ function buildGround(ctx, data, low, high) {
   return { tris: (idxN.length + idxF.length) / 3 };
 }
 
-function paintMap(data, R, W, H, lit) {
+function paintMap(data: CityData, R: Rect, W: number, H: number, lit: boolean) {
   const sx = W / (R.x1 - R.x0), sz = H / (R.z1 - R.z0);
-  const X = (x) => (x - R.x0) * sx, Z = (z) => (z - R.z0) * sz;
+  const X = (x: number) => (x - R.x0) * sx, Z = (z: number) => (z - R.z0) * sz;
   return canvasTexture(W, H, (g) => {
     g.fillStyle = lit ? '#000' : '#fff'; g.fillRect(0, 0, W, H);
     g.lineJoin = g.lineCap = 'round';
@@ -250,7 +256,7 @@ function paintMap(data, R, W, H, lit) {
       }
     }
     // streets: a soft edge, then the roadway; footpaths dashed; cable car slots dark
-    const draw = (filter, width, style, dash?) => {
+    const draw = (filter: (name: string) => boolean, width: (name: string) => number, style: string, dash?: number[]) => {
       g.strokeStyle = style; g.setLineDash(dash || []);
       for (let i = 0; i < data.sN.length; i++) {
         const name = cls.street[data.sC[i]];
@@ -261,7 +267,7 @@ function paintMap(data, R, W, H, lit) {
         g.stroke();
       }
     };
-    const roads = (n) => /motorway|primary|secondary|residential|service|pedestrian/.test(n);
+    const roads = (n: string) => /motorway|primary|secondary|residential|service|pedestrian/.test(n);
     if (lit) {
       draw(roads, (n) => STREET_W[n] * 0.5, 'rgba(255,190,110,0.9)');
       return;
@@ -280,14 +286,14 @@ function paintMap(data, R, W, H, lit) {
 }
 
 // --- buildings ------------------------------------------------------------------------------------------
-function buildBuildings(ctx, data, excl, low, high) {
+function buildBuildings(ctx: CityCtx, data: CityData, excl: Exclusion[], low: boolean, high: boolean) {
   const { group, night } = ctx;
   const q = data.header.quantum.building;
   const BC = data.header.classes.building;
   const walls = PAINTS.map(() => new Acc()), lowWalls = new Acc(), roofs = new Acc(false);
-  const capCone = (wx, wz) => { const dd = Math.hypot(wx, wz) || 1; return wz < -0.05 * dd || (wx < 0 && wz < 0.45 * dd); };
+  const capCone = (wx: number, wz: number) => { const dd = Math.hypot(wx, wz) || 1; return wz < -0.05 * dd || (wx < 0 && wz < 0.45 * dd); };
   let built = 0, skipped = 0;
-  const xs = [], zs = [];
+  const xs: number[] = [], zs: number[] = [];
   for (let i = 0; i < data.bN.length; i++) {
     const n = data.bN[i], o = data.bO[i];
     xs.length = zs.length = 0;
@@ -313,7 +319,7 @@ function buildBuildings(ctx, data, excl, low, high) {
     gmin = Math.min(gmin, gc);
     const y0 = gmin - 2, top = gc + h;
     // far away: an oriented box instead of the footprint
-    let ring = xs.map((x, k) => [x, zs[k]]);
+    let ring: Ring = xs.map((x, k) => [x, zs[k]]);
     if ((d > 4200 || (low && d > 2000)) && n > 4) ring = obb(ring);
     let area = 0;
     for (let k = 0; k < ring.length; k++) { const [x1, z1] = ring[k], [x2, z2] = ring[(k + 1) % ring.length]; area += x1 * z2 - x2 * z1; }
@@ -322,7 +328,7 @@ function buildBuildings(ctx, data, excl, low, high) {
     const sign = Math.sign(area);
     // paint
     const tall = h >= 24;
-    let wallCol, acc, tile;
+    let wallCol: number, acc: Acc, tile: number;
     if (tall) {
       const paint = (cls === 'office' && h > 50) ? GLASSY[Math.floor(hv * GLASSY.length) % GLASSY.length] : STONE[Math.floor(hv * STONE.length) % STONE.length];
       acc = walls[paint]; wallCol = 0xffffff; tile = 14;
@@ -376,13 +382,13 @@ function buildBuildings(ctx, data, excl, low, high) {
   let tris = roofs.count / 3 + lowWalls.count / 3; for (const w of walls) tris += w.count / 3;
   return { built, skipped, tris: Math.round(tris) };
 }
-const fpArea = (xs, zs) => { let a = 0; for (let k = 0; k < xs.length; k++) { const j = (k + 1) % xs.length; a += xs[k] * zs[j] - xs[j] * zs[k]; } return a / 2; };
-const wrap = (t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
-const mesh = (g, m) => { const x = new THREE.Mesh(g, m); x.userData.noOutline = true; x.frustumCulled = false; return x; };
+const fpArea = (xs: number[], zs: number[]) => { let a = 0; for (let k = 0; k < xs.length; k++) { const j = (k + 1) % xs.length; a += xs[k] * zs[j] - xs[j] * zs[k]; } return a / 2; };
+const wrap = <T extends THREE.Texture>(t: T) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const x = new THREE.Mesh(g, m); x.userData.noOutline = true; x.frustumCulled = false; return x; };
 
 // the minimum-area oriented rectangle, from the footprint's edge directions
-function obb(ring) {
-  let best = null;
+function obb(ring: Ring): Ring {
+  let best: { ar: number; ux: number; uz: number; a0: number; a1: number; b0: number; b1: number } | null = null;
   for (let k = 0; k < ring.length; k++) {
     const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length];
     const L = Math.hypot(bx - ax, bz - az); if (L < 1) continue;
@@ -394,12 +400,12 @@ function obb(ring) {
   }
   if (!best) return ring;
   const { ux, uz, a0, a1, b0, b1 } = best;
-  const P = (a, b) => [a * ux - b * uz, a * uz + b * ux];
+  const P = (a: number, b: number): [number, number] => [a * ux - b * uz, a * uz + b * ux];
   return [P(a0, b0), P(a1, b0), P(a1, b1), P(a0, b1)];
 }
 
-const UP = [0, 1, 0];
-function flatRoof(acc, ring, y, col) {
+const UP: Vec = [0, 1, 0];
+function flatRoof(acc: Acc, ring: Ring, y: number, col: Vec) {
   const contour = ring.map(([x, z]) => new THREE.Vector2(x, z));
   let tris;
   try { tris = THREE.ShapeUtils.triangulateShape(contour, []); } catch { return; }
@@ -412,17 +418,17 @@ function flatRoof(acc, ring, y, col) {
   }
 }
 
-function gable(acc, rect, y, colHex) {
+function gable(acc: Acc, rect: Ring, y: number, colHex: number) {
   // rect: 4 corners; the ridge runs along the longer side
   let [p0, p1, p2, p3] = rect;
   if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < Math.hypot(p3[0] - p0[0], p3[1] - p0[1])) [p0, p1, p2, p3] = [p1, p2, p3, p0];
   const w = Math.hypot(p3[0] - p0[0], p3[1] - p0[1]);
   const rh = Math.min(5, w * 0.42);
   const m03 = [(p0[0] + p3[0]) / 2, (p0[1] + p3[1]) / 2], m12 = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
-  const V = (p, yy) => [p[0], yy, p[1]];
+  const V = (p: readonly number[], yy: number) => [p[0], yy, p[1]];
   const col = C3(colHex), side = C3(colHex, 0.82);
   const R0 = V(m03, y + rh), R1 = V(m12, y + rh);
-  const face = (a, b, c, cl) => {
+  const face = (a: number[], b: number[], c: number[], cl: Vec) => {
     const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
     if (n[1] < 0 || (Math.abs(n[1]) < 1e-6 && false)) { [b, c] = [c, b]; n = n.map((v) => -v); }
@@ -432,7 +438,7 @@ function gable(acc, rect, y, colHex) {
   // two slopes and two gable ends (the ends face sideways: keep whichever winding points outward)
   face(V(p0, y), V(p1, y), R1, col); face(V(p0, y), R1, R0, col);
   face(V(p3, y), R1, V(p2, y), col); face(V(p3, y), R0, R1, col);
-  const end = (a, b, r) => {
+  const end = (a: number[], b: number[], r: number[]) => {
     const ab = [b[0] - a[0], 0, b[2] - a[2]], ar = [r[0] - a[0], r[1] - a[1], r[2] - a[2]];
     let n = [ab[1] * ar[2] - ab[2] * ar[1], ab[2] * ar[0] - ab[0] * ar[2], ab[0] * ar[1] - ab[1] * ar[0]];
     const mid = [(p0[0] + p1[0] + p2[0] + p3[0]) / 4, (p0[1] + p1[1] + p2[1] + p3[1]) / 4];
@@ -444,7 +450,7 @@ function gable(acc, rect, y, colHex) {
   end(V(p0, y), V(p3, y), R0); end(V(p1, y), V(p2, y), R1);
 }
 
-function roofClutter(acc, ring, top, i) {
+function roofClutter(acc: Acc, ring: Ring, top: number, i: number) {
   // a plant room and maybe a water tank, near the middle of the roof
   let cx = 0, cz = 0; for (const [x, z] of ring) { cx += x; cz += z; } cx /= ring.length; cz /= ring.length;
   const s = 3 + hash(i + 21) * 4;
@@ -452,29 +458,29 @@ function roofClutter(acc, ring, top, i) {
   if (hash(i + 23) < 0.4) boxInto(acc, cx + s, top, cz + s * 0.4, 3.6, 4.5, 3.6, C3(0x9a7a5a));
   if (hash(i + 29) < 0.3) boxInto(acc, cx - s, top, cz - s * 0.5, s * 1.4, 0.5, s, C3(0x7fb86a));
 }
-function boxInto(acc, x, y, z, w, h, d, col) {
+function boxInto(acc: Acc, x: number, y: number, z: number, w: number, h: number, d: number, col: Vec) {
   const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.translate(x, y + h / 2, z);
   const p = g.attributes.position, n = g.attributes.normal;
   for (let k = 0; k < p.count; k += 3) acc.tri([p.getX(k), p.getY(k), p.getZ(k)], [p.getX(k + 1), p.getY(k + 1), p.getZ(k + 1)], [p.getX(k + 2), p.getY(k + 2), p.getZ(k + 2)], [n.getX(k), n.getY(k), n.getZ(k)], [col, col, col]);
 }
 
 // --- trees: OSM's street trees, plus woods and parks filled in -------------------------------------
-function buildTrees(ctx, data, low, high) {
+function buildTrees(ctx: CityCtx, data: CityData, low: boolean, high: boolean) {
   const { group } = ctx;
   const r = rng(808);
-  const pts = [];
+  const pts: [number, number, number][] = [];
   const cap = low ? 1800 : high ? 9000 : 3600;
   for (let i = 0; i < data.tV.length / 2; i++) {
     const x = data.tV[i * 2], z = data.tV[i * 2 + 1];
     if (Math.hypot(x, z) < 5500 && inView(x, z)) pts.push([x, z, 0.7]);
   }
   const cls = data.header.classes, qa = data.header.quantum.area;
-  const dens = { wood: 1 / 260, park: 1 / 1400, scrub: 1 / 2400, golf: 1 / 2600, cemetery: 1 / 900, grass: 1 / 4000 };
+  const dens: Record<string, number> = { wood: 1 / 260, park: 1 / 1400, scrub: 1 / 2400, golf: 1 / 2600, cemetery: 1 / 900, grass: 1 / 4000 };
   for (let i = 0; i < data.aN.length && pts.length < cap * 1.4; i++) {
     const name = cls.area[data.aC[i]], ds = dens[name];
     if (!ds) continue;
     const o = data.aO[i], n = data.aN[i];
-    const ring = []; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    const ring: Ring = []; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let k = 0; k < n; k++) { const x = data.aV[(o + k) * 2] * qa, z = data.aV[(o + k) * 2 + 1] * qa; ring.push([x, z]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, d = Math.hypot(cx, cz);
     if (d > 11000 || (!inView(cx, cz) && d > 1500)) continue;
@@ -493,13 +499,13 @@ function buildTrees(ctx, data, low, high) {
   const trunk = new THREE.CylinderGeometry(0.28, 0.4, 4, 5).translate(0, 2, 0);
   const geo = mergeGeos([tint(trunk, 0x8a5a3b), tint(crown, 0xffffff)]);
   const greens = [0x6fae5a, 0x5fa052, 0x86b968, 0x7aa85a, 0x4f8f45, 0x9cc46a];
-  const list = pts.map(([x, z, s]) => { const k = s * r.range(0.8, 1.3); return [x, groundY(x, z) - 0.5, z, r() * 6, k, k * r.range(0.85, 1.2), k, r.pick(greens)]; });
+  const list = pts.map(([x, z, s]): Inst => { const k = s * r.range(0.8, 1.3); return [x, groundY(x, z) - 0.5, z, r() * 6, k, k * r.range(0.85, 1.2), k, r.pick(greens)]; });
   const m = instanced(geo, vc({ roughness: 1, flatShading: true }), list);
   m.userData.noOutline = true;
   group.add(m);
   return { count: list.length, tris: list.length * (geo.attributes.position.count / 3) };
 }
-export function pip(x, z, ring) {
+export function pip(x: number, z: number, ring: Ring) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [xi, zi] = ring[i], [xj, zj] = ring[j];
@@ -509,11 +515,14 @@ export function pip(x, z, ring) {
 }
 
 // --- the street network as polylines, for parked cars and traffic ------------------------------------
-function streetPolylines(data) {
-  const out = [];
+/** A street (or cable car track, or pier) as a polyline, with its class. */
+export interface Street { cls: string; pts: Ring }
+
+function streetPolylines(data: CityData) {
+  const out: Street[] = [];
   const cls = data.header.classes.street;
   for (let i = 0; i < data.sN.length; i++) {
-    const pts = [];
+    const pts: Ring = [];
     for (let k = data.sO[i]; k < data.sO[i + 1]; k++) pts.push([data.sV[k * 2], data.sV[k * 2 + 1]]);
     out.push({ cls: cls[data.sC[i]], pts });
   }
@@ -521,12 +530,12 @@ function streetPolylines(data) {
 }
 
 // Parked cars along the near residential streets, and moving traffic on the big roads.
-export function buildStreetCars(ctx, streets) {
+export function buildStreetCars(ctx: CityCtx, streets: Street[]) {
   const { group, updaters, quality } = ctx;
   const r = rng(99);
   const low = quality === 'low';
   const cap = low ? 600 : quality === 'high' ? 3600 : 2400;
-  const parked = [];
+  const parked: Inst[] = [];
   const carCols = [0xe8e4dc, 0x3d405b, 0xe63946, 0x8a9aa8, 0x457b9d, 0xffd166, 0x7fb59a, 0xc8b89a, 0xf4a261, 0xbde0fe];
   const near = streets.filter((s) => /residential|secondary/.test(s.cls));
   for (const s of near) {
@@ -560,18 +569,18 @@ export function buildStreetCars(ctx, streets) {
     const lens = [0];
     for (let k = 1; k < s.pts.length; k++) lens.push(lens[k - 1] + Math.hypot(s.pts[k][0] - s.pts[k - 1][0], s.pts[k][1] - s.pts[k - 1][1]));
     const mid = s.pts[Math.floor(s.pts.length / 2)];
-    return { ...s, lens, len: lens.at(-1), mid };
+    return { ...s, lens, len: lens.at(-1)!, mid };
   }).filter((s) => s.len > 250 && Math.hypot(s.mid[0], s.mid[1]) < 5000 && inView(s.mid[0], s.mid[1]) && !s.pts.some(([x, z]) => isWater(x, z)));
   routes.sort((a, b) => b.len - a.len);
   routes.length = Math.min(routes.length, low ? 25 : 70);
   const count = Math.min(low ? 90 : 260, routes.length * 5);
-  const cars = [];
+  const cars: { R: (typeof routes)[number]; u: number; sp: number; col: number }[] = [];
   for (let i = 0; i < count; i++) {
     const R = routes[i % routes.length];
     cars.push({ R, u: r() * R.len, sp: r.range(9, 15) * (r() < 0.5 ? 1 : -1), col: r.pick(carCols) });
   }
-  const moving = instanced(body.clone(), vc({ roughness: 0.5 }), cars.map((c) => [0, 0, 0, 0, 1, 1, 1, c.col]));
-  const lights = instanced(new THREE.BoxGeometry(2.4, 1.0, 5.2).translate(0, 0.9, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }), cars.map((c) => [0, 0, 0, 0, 1, 1, 1, c.sp > 0 ? 0xfff2c8 : 0xff4030]));
+  const moving = instanced(body.clone(), vc({ roughness: 0.5 }), cars.map((c): Inst => [0, 0, 0, 0, 1, 1, 1, c.col]));
+  const lights = instanced(new THREE.BoxGeometry(2.4, 1.0, 5.2).translate(0, 0.9, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }), cars.map((c): Inst => [0, 0, 0, 0, 1, 1, 1, c.sp > 0 ? 0xfff2c8 : 0xff4030]));
   moving.userData.noOutline = lights.userData.noOutline = true;
   group.add(moving, lights);
   const m = new THREE.Matrix4(), qq = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(1.3, 1.3, 1.3), up = new THREE.Vector3(0, 1, 0);
@@ -591,14 +600,14 @@ export function buildStreetCars(ctx, streets) {
   });
   return { lights, parked: parked.length, moving: cars.length };
 }
-function boxGeo(x0, y0, z0, x1, y1, z1, color) { return tint(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), color); }
+function boxGeo(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, color: number) { return tint(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), color); }
 
 // Pier decks over the water: OSM pier outlines raised a little above the bay.
-export function buildPiers(ctx, data) {
+export function buildPiers(ctx: CityCtx, data: CityData) {
   const acc = new Acc(false);
   const cls = data.header.classes, qa = data.header.quantum.area;
   const top = SEA + 3.2, col = C3(0xcdbba0), side = C3(0x9a8470);
-  const wall = (ring) => {
+  const wall = (ring: Ring) => {
     for (let k = 0; k < ring.length; k++) {
       const [ax, az] = ring[k], [bx, bz] = ring[(k + 1) % ring.length];
       const L = Math.hypot(bx - ax, bz - az); if (L < 0.1) continue;
@@ -609,7 +618,7 @@ export function buildPiers(ctx, data) {
   };
   for (let i = 0; i < data.aN.length; i++) {
     if (cls.area[data.aC[i]] !== 'pier') continue;
-    const ring = []; let cx = 0, cz = 0;
+    const ring: Ring = []; let cx = 0, cz = 0;
     for (let k = data.aO[i]; k < data.aO[i + 1]; k++) { const x = data.aV[k * 2] * qa, z = data.aV[k * 2 + 1] * qa; ring.push([x, z]); cx += x; cz += z; }
     cx /= ring.length; cz /= ring.length;
     if (Math.hypot(cx, cz) > 9000 || !inView(cx, cz)) continue;
@@ -621,7 +630,7 @@ export function buildPiers(ctx, data) {
       const ax = data.sV[k * 2], az = data.sV[k * 2 + 1], bx = data.sV[k * 2 + 2], bz = data.sV[k * 2 + 3];
       const L = Math.hypot(bx - ax, bz - az); if (L < 0.5) continue;
       const nx = -(bz - az) / L * 2.5, nz = (bx - ax) / L * 2.5;
-      const ring = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]];
+      const ring: Ring = [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]];
       flatRoof(acc, ring, top - 0.4, col); wall(ring);
     }
   }

@@ -1,6 +1,9 @@
 // Main-thread side of speech: natural voices (Kokoro) and listening (Whisper)
 // in a worker, with the browser's own voices / recognition as fallbacks.
 
+import type { Audio } from '../audio.js';
+import type { LoadProgress, SpeechReply, SpeechRequest } from './worker.js';
+
 export const KOKORO_VOICES = [
   ['af_heart', 'Heart (US, f)'], ['af_bella', 'Bella (US, f)'], ['af_nicole', 'Nicole (US, f)'], ['af_sarah', 'Sarah (US, f)'],
   ['af_sky', 'Sky (US, f)'], ['af_nova', 'Nova (US, f)'], ['af_river', 'River (US, f)'], ['af_jessica', 'Jessica (US, f)'],
@@ -12,20 +15,60 @@ export const KOKORO_VOICES = [
 
 const FLAG = 'watercooler.speech.v1';
 
-export class Speech {
-  declare audio: any;
-  declare files: any;
-  declare flags: any;
-  declare listeners: any;
-  declare pending: any;
-  declare seq: any;
-  declare status: any;
-  declare sttLoad: any;
-  declare synthChain: any;
-  declare ttsLoad: any;
-  declare worker: any;
+type ModelState = 'none' | 'loading' | 'ready' | 'error';
 
-  constructor(audio) {
+/** Where each model is: what Settings shows, and what the game checks before using one. */
+export interface SpeechStatus {
+  tts: ModelState;
+  stt: ModelState;
+  ttsProgress: number;
+  sttProgress: number;
+  ttsBytes?: number;
+  sttBytes?: number;
+  ttsError: string;
+  sttError: string;
+}
+
+type Kind = 'tts' | 'stt';
+
+interface Pending {
+  resolve(r: SpeechReply): void;
+  reject(e: Error): void;
+  onProgress?: (p: LoadProgress) => void;
+}
+
+/** The browser's speech recognition, which the DOM types don't describe. */
+interface Recognizer {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+type RecognizerClass = new () => Recognizer;
+const recognizerClass = () => {
+  const w = window as Window & { SpeechRecognition?: RecognizerClass; webkitSpeechRecognition?: RecognizerClass };
+  return w.SpeechRecognition || w.webkitSpeechRecognition;
+};
+
+export class Speech {
+  audio: Audio;
+  worker: Worker | null;
+  seq: number;
+  pending: Map<number, Pending>;
+  status: SpeechStatus;
+  listeners: Set<(s: SpeechStatus) => void>;
+  files: Record<Kind, Record<string, { loaded: number; total: number }>>;
+  synthChain: Promise<unknown>;
+  /** Which models were downloaded before, so they load from the cache on start. */
+  flags!: { tts?: boolean; stt?: boolean };
+  ttsLoad?: Promise<void>;
+  sttLoad?: Promise<void>;
+
+  constructor(audio: Audio) {
     this.audio = audio;
     this.worker = null;
     this.seq = 0;
@@ -37,10 +80,10 @@ export class Speech {
     try { this.flags = JSON.parse(localStorage.getItem(FLAG) || '{}'); } catch { this.flags = {}; }
   }
 
-  onStatus(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
+  onStatus(fn: (s: SpeechStatus) => void) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   emit() { for (const fn of this.listeners) fn(this.status); }
 
-  get browserStt() { return !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition); }
+  get browserStt() { return !!recognizerClass(); }
   get ttsReady() { return this.status.tts === 'ready'; }
   get sttReady() { return this.status.stt === 'ready'; }
 
@@ -53,33 +96,33 @@ export class Speech {
   ensureWorker() {
     if (this.worker) return;
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = ({ data }) => {
+    this.worker.onmessage = ({ data }: MessageEvent<SpeechReply>) => {
       const p = this.pending.get(data.id);
       if (!p) return;
       if (data.progress) { p.onProgress?.(data.progress); return; }
       this.pending.delete(data.id);
       if (data.error) p.reject(new Error(data.error)); else p.resolve(data);
     };
-    this.worker.onerror = (e) => {
+    this.worker.onerror = (e: ErrorEvent) => {
       for (const p of this.pending.values()) p.reject(new Error(e.message || 'speech worker crashed'));
       this.pending.clear();
     };
   }
 
-  call(msg, transfer?, onProgress?): Promise<any> {
+  call(msg: SpeechRequest, transfer?: Transferable[] | null, onProgress?: (p: LoadProgress) => void): Promise<SpeechReply> {
     this.ensureWorker();
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject, onProgress });
-      this.worker.postMessage({ ...msg, id }, transfer || []);
+      this.worker!.postMessage({ ...msg, id }, transfer || []);
     });
   }
 
-  progressFor(kind) {
-    return (p) => {
+  progressFor(kind: Kind) {
+    return (p: LoadProgress) => {
       if (p.status === 'progress' && p.file) {
         this.files[kind][p.file] = { loaded: p.loaded || 0, total: p.total || 0 };
-        const fs: any[] = Object.values(this.files[kind]);
+        const fs = Object.values(this.files[kind]);
         const total = fs.reduce((s, f) => s + f.total, 0), loaded = fs.reduce((s, f) => s + f.loaded, 0);
         this.status[`${kind}Progress`] = total ? loaded / total : 0;
         this.status[`${kind}Bytes`] = total;
@@ -117,30 +160,31 @@ export class Speech {
   save() { try { localStorage.setItem(FLAG, JSON.stringify(this.flags)); } catch { /* fine */ } }
 
   // Kokoro → AudioBuffer. Calls are chained so sentences come back in order.
-  synth(text, { voice = 'af_heart', speed = 1 } = {}) {
+  synth(text: string, { voice = 'af_heart', speed = 1 } = {}): Promise<AudioBuffer> {
     const job = this.synthChain.then(async () => {
       const r = await this.call({ cmd: 'tts', text, voice, speed });
-      const ctx = this.audio.ctx;
-      const buf = ctx.createBuffer(1, r.audio.length, r.rate);
-      buf.copyToChannel(r.audio, 0);
+      const ctx = this.audio.ctx!;
+      const audio = r.audio!;
+      const buf = ctx.createBuffer(1, audio.length, r.rate!);
+      buf.copyToChannel(audio as Float32Array<ArrayBuffer>, 0);
       return buf;
     });
     this.synthChain = job.catch(() => {});
     return job;
   }
 
-  async transcribe(float32at16k) {
+  async transcribe(float32at16k: Float32Array): Promise<string | undefined> {
     const r = await this.call({ cmd: 'stt', audio: float32at16k }, [float32at16k.buffer]);
     return r.text;
   }
 
   // Browser speech recognition (Chrome/Safari send audio to their own service).
-  browserListen({ onInterim }: any = {}) {
-    const R = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  browserListen({ onInterim }: { onInterim?: (text: string) => void } = {}) {
+    const R = recognizerClass()!;
     const rec = new R();
     rec.lang = 'en-US'; rec.interimResults = true; rec.continuous = false;
     let final = '';
-    const done = new Promise((resolve, reject) => {
+    const done = new Promise<string>((resolve, reject) => {
       rec.onresult = (e) => {
         let interim = '';
         for (let i = e.resultIndex; i < e.results.length; i++) {

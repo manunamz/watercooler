@@ -3,6 +3,8 @@
 // and /api/social. No proxy: coworkers run on scripted lines, and the note points to the project
 // for hooking up your own models.
 
+import type { Edition, SocialFeed } from './shared/types.js';
+
 export const DEMO = import.meta.env?.VITE_DEMO === '1';
 export const REPO_URL = import.meta.env?.VITE_REPO_URL || '';
 
@@ -13,7 +15,9 @@ export function demoNote() {
 }
 
 /** Reads one of the site's prebuilt files: /api/edition or /api/social. */
-export async function demoData(name) {
+export async function demoData(name: 'edition'): Promise<Edition>;
+export async function demoData(name: 'social'): Promise<SocialFeed>;
+export async function demoData(name: string): Promise<unknown> {
   const r = await fetch(`/api/${name}`, { cache: 'no-cache' });
   if (!r.ok) throw new Error(r.status === 503 ? 'the first edition is still being put together' : `${r.status}`);
   return r.json();

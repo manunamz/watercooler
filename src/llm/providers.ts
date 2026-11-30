@@ -1,6 +1,50 @@
 import { llmFetch } from '../net.js';
+import type { Provider, ProviderType } from '../shared/types.js';
 
-export const TEMPLATES = [
+/** A kind of provider the Models dropdown offers. */
+export interface ProviderTemplate {
+  key: string;
+  type: ProviderType;
+  name: string;
+  baseUrl: string;
+  model: string;
+  keyHint?: string;
+  keyUrl?: string;
+  local?: boolean;
+}
+
+/** What a coworker's line is asked with. */
+export interface ChatAsk {
+  system: string;
+  prompt: string;
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
+/** The JSON body of a Messages or chat-completions request (one or the other's fields). */
+export interface ChatBody {
+  model: string;
+  system?: string;
+  stream: boolean;
+  messages: { role: string; content: string }[];
+  max_tokens?: number;
+  max_completion_tokens?: number;
+  temperature?: number;
+  top_p?: number;
+  top_k?: number;
+  output_config?: { effort: string };
+  fallbacks?: string;
+}
+
+/** A request ready to send: where, with which headers, and its body. */
+export interface ChatRequest {
+  url: string;
+  headers: Record<string, string>;
+  body: ChatBody;
+}
+
+export const TEMPLATES: ProviderTemplate[] = [
   { key: 'anthropic', type: 'anthropic', name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', keyHint: 'sk-ant-…', keyUrl: 'https://console.anthropic.com/settings/keys' },
   { key: 'openai', type: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: '', keyHint: 'sk-…', keyUrl: 'https://platform.openai.com/api-keys' },
   { key: 'openrouter', type: 'openai', name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: '', keyHint: 'sk-or-…', keyUrl: 'https://openrouter.ai/keys' },
@@ -13,31 +57,31 @@ export const TEMPLATES = [
 ];
 
 /** Model ids to offer before a provider's own list can be fetched (no key yet). */
-export const KNOWN_MODELS = {
+export const KNOWN_MODELS: Partial<Record<ProviderType, string[]>> = {
   anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-fable-5-1'],
 };
 
 /** A provider settings entry from a template, with a model picked from `models` if given. */
-export function providerFrom(tpl, models = []) {
+export function providerFrom(tpl: ProviderTemplate, models: string[] = []): Provider {
   const model = models.length && !models.includes(tpl.model) ? models[0] : tpl.model;
   return { id: `${tpl.key}-${Date.now().toString(36)}`, type: tpl.type, name: tpl.name, baseUrl: tpl.baseUrl, model, apiKey: '', keyHint: tpl.keyHint, keyUrl: tpl.keyUrl, local: tpl.local };
 }
 
 /** Which local model servers (Ollama, LM Studio, llama.cpp) are running here, and their models. */
-export async function detectLocal() {
+export async function detectLocal(): Promise<{ tpl: ProviderTemplate; models: string[] }[]> {
   const found = await Promise.all(TEMPLATES.filter((t) => t.local).map(async (tpl) => {
     try {
-      const models: any = await Promise.race([listModels({ type: 'openai', baseUrl: tpl.baseUrl }), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 2500))]);
+      const models = await Promise.race([listModels({ type: 'openai', baseUrl: tpl.baseUrl }), new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), 2500))]);
       return models.length ? { tpl, models } : null;
     } catch { return null; }
   }));
-  return found.filter(Boolean);
+  return found.filter((f) => f !== null);
 }
 
-export const DEMO_PROVIDER = { id: 'demo', type: 'mock', name: 'Demo (offline, scripted)', builtin: true };
+export const DEMO_PROVIDER: Provider = { id: 'demo', type: 'mock', name: 'Demo (offline, scripted)', builtin: true };
 
-async function* sse(res) {
-  const reader = res.body.getReader();
+async function* sse(res: Response): AsyncGenerator<string> {
+  const reader = res.body!.getReader();
   const dec = new TextDecoder();
   let buf = '';
   while (true) {
@@ -54,18 +98,18 @@ async function* sse(res) {
   if (buf.trim().startsWith('data:')) yield buf.trim().slice(5).trim();
 }
 
-async function errorOf(res) {
+async function errorOf(res: Response) {
   let msg = `${res.status} ${res.statusText || ''}`.trim();
   try {
     const t = await res.text();
     const j = JSON.parse(t);
     msg = `${res.status}: ${j.error?.message || j.error || j.message || t}`.slice(0, 240);
   } catch { /* keep status */ }
-  const e: any = new Error(msg); e.status = res.status;
+  const e = new Error(msg) as Error & { status?: number }; e.status = res.status;
   return e;
 }
 
-const trimSlash = (s) => String(s || '').replace(/\/+$/, '');
+const trimSlash = (s: string | undefined) => String(s || '').replace(/\/+$/, '');
 
 // --- what each model accepts ----------------------------------------------------------------------
 // Current Claude models (Opus 5.5 / Sonnet 5.5 / Haiku 5.5 / Fable 5.1 and the 4.6+ line) think by
@@ -78,10 +122,10 @@ const CLAUDE_FALLBACK = /^claude-(fable-5-1|opus-5-5|opus-5$|sonnet-5-5)/;
 const OPENAI_REASONING = /^(o\d|gpt-5)/;
 
 /** The Messages API request for an Anthropic model. */
-export function anthropicRequest(provider, model, { system, prompt, maxTokens = 320, temperature }) {
+export function anthropicRequest(provider: Provider, model: string, { system, prompt, maxTokens = 320, temperature }: ChatAsk): ChatRequest {
   const modern = CLAUDE_EFFORT.test(model) || !/^claude-/.test(model);
-  const headers = { 'x-api-key': provider.apiKey || '', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
-  const body: any = { model, system, stream: true, messages: [{ role: 'user', content: prompt }] };
+  const headers: Record<string, string> = { 'x-api-key': provider.apiKey || '', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+  const body: ChatBody = { model, system, stream: true, messages: [{ role: 'user', content: prompt }] };
   if (modern) {
     // short lines in character: think a little, and leave room for it before the words
     body.max_tokens = Math.max(maxTokens * 4, 2048);
@@ -99,11 +143,11 @@ export function anthropicRequest(provider, model, { system, prompt, maxTokens = 
 }
 
 /** The chat-completions request for an OpenAI-compatible server. */
-export function openaiRequest(provider, model, { system, prompt, maxTokens = 320, temperature }) {
-  const headers: any = {};
+export function openaiRequest(provider: Provider, model: string, { system, prompt, maxTokens = 320, temperature }: ChatAsk): ChatRequest {
+  const headers: Record<string, string> = {};
   if (provider.apiKey) headers.authorization = `Bearer ${provider.apiKey}`;
   if (/openrouter\.ai/.test(provider.baseUrl || '')) { headers['HTTP-Referer'] = typeof location !== 'undefined' ? location.origin : 'https://watercooler.local'; headers['X-Title'] = 'Watercooler'; }
-  const body: any = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] };
+  const body: ChatBody = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }] };
   const reasoning = OPENAI_REASONING.test(model.replace(/^openai\//, ''));
   if (reasoning) body.max_completion_tokens = Math.max(maxTokens * 4, 2048);
   else {
@@ -114,18 +158,18 @@ export function openaiRequest(provider, model, { system, prompt, maxTokens = 320
 }
 
 /** A 400 that names a parameter the model won't take: drop it (and its kin) and try once more. */
-function withoutRejected(body, message) {
+function withoutRejected(body: ChatBody, message: string): ChatBody | null {
   const m = String(message || '').toLowerCase();
   const out = { ...body };
   let changed = false;
-  for (const k of ['temperature', 'top_p', 'top_k']) if (k in out && m.includes(k)) { delete out[k]; changed = true; }
+  for (const k of ['temperature', 'top_p', 'top_k'] as const) if (k in out && m.includes(k)) { delete out[k]; changed = true; }
   if (m.includes('max_tokens') && 'max_tokens' in out && /max_completion_tokens/.test(m)) { out.max_completion_tokens = out.max_tokens; delete out.max_tokens; changed = true; }
   if ((m.includes('effort') || m.includes('output_config')) && out.output_config) { delete out.output_config; changed = true; }
   if (m.includes('fallbacks') && out.fallbacks) { delete out.fallbacks; changed = true; }
   return changed ? out : null;
 }
 
-async function send(req, signal) {
+async function send(req: ChatRequest, signal?: AbortSignal) {
   let res = await llmFetch(req.url, { headers: req.headers, body: req.body, signal });
   if (res.status === 400) {
     const err = await errorOf(res);
@@ -139,14 +183,18 @@ async function send(req, signal) {
   return res;
 }
 
-export async function* streamChat(provider, model, { system, prompt, maxTokens = 320, temperature, signal }: any) {
+// the streamed events read: Anthropic's Messages events, and OpenAI-style chunks (or a whole reply)
+interface AnthropicEvent { type?: string; delta?: { type?: string; text?: string; stop_reason?: string }; error?: { message?: string } }
+interface OpenAIChunk { choices?: { delta?: { content?: string }; message?: { content?: string } }[]; error?: { message?: string } }
+
+export async function* streamChat(provider: Provider, model: string, { system, prompt, maxTokens = 320, temperature, signal }: ChatAsk): AsyncGenerator<string> {
   if (provider.type === 'anthropic') {
     const res = await send(anthropicRequest(provider, model, { system, prompt, maxTokens, temperature }), signal);
     let said = false;
     for await (const data of sse(res)) {
-      let j; try { j = JSON.parse(data); } catch { continue; }
+      let j: AnthropicEvent; try { j = JSON.parse(data); } catch { continue; }
       // thinking blocks stream too; only the text is the line
-      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { said = true; yield j.delta.text; }
+      if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') { said = true; yield j.delta.text!; }
       if (j.type === 'message_delta' && j.delta?.stop_reason === 'refusal' && !said) throw new Error('the model declined to answer this one');
       if (j.type === 'error') throw new Error(j.error?.message || 'stream error');
     }
@@ -155,33 +203,33 @@ export async function* streamChat(provider, model, { system, prompt, maxTokens =
   // OpenAI-compatible
   const res = await send(openaiRequest(provider, model, { system, prompt, maxTokens, temperature }), signal);
   if (!(res.headers.get('content-type') || '').includes('event-stream')) {
-    const j = await res.json();
+    const j = await res.json() as OpenAIChunk;
     yield j.choices?.[0]?.message?.content || '';
     return;
   }
   for await (const data of sse(res)) {
     if (data === '[DONE]') break;
-    let j; try { j = JSON.parse(data); } catch { continue; }
+    let j: OpenAIChunk; try { j = JSON.parse(data); } catch { continue; }
     const piece = j.choices?.[0]?.delta?.content;
     if (piece) yield piece;
     if (j.error) throw new Error(j.error.message || 'stream error');
   }
 }
 
-export async function listModels(provider) {
+export async function listModels(provider: Pick<Provider, 'type' | 'baseUrl' | 'apiKey'>): Promise<string[]> {
   if (provider.type === 'mock') return [];
   const base = trimSlash(provider.baseUrl || (provider.type === 'anthropic' ? 'https://api.anthropic.com/v1' : ''));
-  const headers = provider.type === 'anthropic'
+  const headers: Record<string, string> = provider.type === 'anthropic'
     ? { 'x-api-key': provider.apiKey || '', 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
     : provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {};
   const res = await llmFetch(`${base}/models${provider.type === 'anthropic' ? '?limit=100' : ''}`, { method: 'GET', headers });
   if (!res.ok) throw await errorOf(res);
-  const j = await res.json();
-  const list = (j.data || j.models || []).map((m) => m.id || m.name).filter(Boolean);
+  const j = await res.json() as { data?: { id?: string; name?: string }[]; models?: { id?: string; name?: string }[] };
+  const list = (j.data || j.models || []).map((m) => m.id || m.name).filter((x): x is string => !!x);
   return [...new Set(list)].sort();
 }
 
-export async function testProvider(provider, model) {
+export async function testProvider(provider: Provider, model: string) {
   let out = '';
   for await (const piece of streamChat(provider, model, { system: 'You are terse.', prompt: 'Reply with exactly: ok', maxTokens: 40 })) out += piece;
   return out.trim() || '(empty reply)';

@@ -3,24 +3,25 @@
 // current edition or feed shows, so it can't be pointed anywhere else.
 
 import { getStore } from '@netlify/blobs';
+import type { Edition, SocialFeed } from '../../src/shared/types.js';
 
-const json = (body, status = 200, cache = 'public, max-age=60') => new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+const json = (body: unknown, status = 200, cache = 'public, max-age=60') => new Response(typeof body === 'string' ? body : JSON.stringify(body), {
   status,
   headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': cache, 'netlify-cdn-cache-control': status === 200 ? 'public, s-maxage=300, stale-while-revalidate=600' : 'no-store' },
 });
 
-let allowed = { at: 0, set: new Set() };
-async function allowlist(store) {
+let allowed = { at: 0, set: new Set<string>() };
+async function allowlist(store: ReturnType<typeof getStore>) {
   if (Date.now() - allowed.at < 120_000) return allowed.set;
-  const [edition, social] = await Promise.all([store.get('edition', { type: 'json' }), store.get('social', { type: 'json' })]);
-  const set = new Set();
+  const [edition, social]: [Edition | null, SocialFeed | null] = await Promise.all([store.get('edition', { type: 'json' }), store.get('social', { type: 'json' })]);
+  const set = new Set<string>();
   for (const a of edition?.articles || []) if (a.image) set.add(a.image);
   for (const p of social?.posts || []) { if (p.image) set.add(p.image); if (p.author?.avatar) set.add(p.author.avatar); }
   allowed = { at: Date.now(), set };
   return set;
 }
 
-export default async (req) => {
+export default async (req: Request) => {
   const url = new URL(req.url);
   const store = getStore('watercooler');
   if (url.pathname === '/api/health') return json({ ok: false, demo: true }, 200, 'no-store');

@@ -5,14 +5,14 @@ import * as THREE from 'three';
  * group (not merged with the room) so it can light up and be clicked: it's a link to
  * wikibonsai.io, the maker's other project. `charred` is for the office that's on fire.
  */
-export function buildBonsai(x, y, z, { scale = 1, charred = false } = {}) {
+export function buildBonsai(x: number, y: number, z: number, { scale = 1, charred = false } = {}) {
   const g = new THREE.Group();
   g.position.set(x, y, z);
   g.scale.setScalar(scale);
   g.name = 'bonsai';
   // soot dulls everything when it's burning
-  const mat = (c) => new THREE.MeshStandardMaterial({ color: charred ? new THREE.Color(c).lerp(new THREE.Color(0x2a1a10), 0.45) : c, roughness: 0.6 });
-  const add = (geo, c, px, py, pz) => { const m = new THREE.Mesh(geo, mat(c)); m.position.set(px, py, pz); m.castShadow = true; g.add(m); return m; };
+  const mat = (c: THREE.ColorRepresentation) => new THREE.MeshStandardMaterial({ color: charred ? new THREE.Color(c).lerp(new THREE.Color(0x2a1a10), 0.45) : c, roughness: 0.6 });
+  const add = (geo: THREE.BufferGeometry, c: THREE.ColorRepresentation, px: number, py: number, pz: number) => { const m = new THREE.Mesh(geo, mat(c)); m.position.set(px, py, pz); m.castShadow = true; g.add(m); return m; };
   // pot: a shallow rounded tray, glazed blue, with a rim and four little feet
   add(new THREE.CylinderGeometry(0.13, 0.11, 0.06, 28), 0x3d6fb8, 0, 0.045, 0).scale.set(1, 1, 0.68);
   add(new THREE.TorusGeometry(0.128, 0.012, 8, 28), 0x2f5a9c, 0, 0.075, 0).rotation.x = Math.PI / 2;
@@ -21,7 +21,7 @@ export function buildBonsai(x, y, z, { scale = 1, charred = false } = {}) {
   add(new THREE.CylinderGeometry(0.118, 0.118, 0.008, 28), 0x6b8f3a, 0, 0.074, 0).scale.set(1, 1, 0.66); // moss
   // trunk: a tapering S-curve, then two branches
   const bark = 0x7a5236;
-  const curve = new THREE.CatmullRomCurve3([[0, 0.07, 0], [0.03, 0.14, 0.01], [-0.02, 0.21, 0], [0.01, 0.27, -0.01], [0.05, 0.31, 0]].map((p) => new THREE.Vector3(...p)));
+  const curve = new THREE.CatmullRomCurve3(([[0, 0.07, 0], [0.03, 0.14, 0.01], [-0.02, 0.21, 0], [0.01, 0.27, -0.01], [0.05, 0.31, 0]] as [number, number, number][]).map((p) => new THREE.Vector3(...p)));
   const trunk = new THREE.TubeGeometry(curve, 24, 0.022, 8, false);
   // taper: pull the tube's radius in toward its top
   const pos = trunk.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3();
@@ -33,7 +33,7 @@ export function buildBonsai(x, y, z, { scale = 1, charred = false } = {}) {
   }
   trunk.computeVertexNormals();
   add(trunk, bark, 0, 0, 0);
-  for (const [a, b] of [[[0.0, 0.21, 0], [-0.1, 0.25, 0.02]], [[0.02, 0.26, 0], [0.11, 0.27, -0.02]]]) {
+  for (const [a, b] of [[[0.0, 0.21, 0], [-0.1, 0.25, 0.02]], [[0.02, 0.26, 0], [0.11, 0.27, -0.02]]] as [number, number, number][][]) {
     const br = new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(...a), new THREE.Vector3(...b)), 4, 0.011, 6, false);
     add(br, bark, 0, 0, 0);
   }

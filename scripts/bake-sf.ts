@@ -17,6 +17,14 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'no
 import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 
+/** What we read of Overpass's JSON. */
+type OsmTags = Record<string, string | undefined>;
+interface LatLon { lat: number; lon: number }
+interface OsmElement { type: 'node' | 'way' | 'relation'; id: number; lat?: number; lon?: number; tags?: OsmTags; geometry?: LatLon[]; members?: { type: string; role: string; geometry?: LatLon[] }[] }
+interface Overpass { elements: OsmElement[]; remark?: string }
+/** A point in city space, [x, z]; or a [lat, lon] pair. */
+type Pt = [number, number];
+
 const REFETCH = process.argv.includes('--refetch');
 const CACHE = 'tmp/osm';
 const OUT = 'public/sf/city.bin';
@@ -40,12 +48,12 @@ const UA = 'watercooler-bake/0.1 (one-off build script for a small game)';
 const rad = Math.PI / 180, phi = ORIGIN.lat * rad;
 const MY = 111132.92 - 559.82 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi);
 const MX = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi);
-const proj = (lat, lon) => [(lon - ORIGIN.lon) * MX, -(lat - ORIGIN.lat) * MY];
-const unproj = (x, z) => [ORIGIN.lat - z / MY, ORIGIN.lon + x / MX];
+const proj = (lat: number, lon: number): Pt => [(lon - ORIGIN.lon) * MX, -(lat - ORIGIN.lat) * MY];
+const unproj = (x: number, z: number): Pt => [ORIGIN.lat - z / MY, ORIGIN.lon + x / MX];
 
 // --- fetching -------------------------------------------------------------------------------------
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function overpass(name, body) {
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function overpass(name: string, body: string): Promise<Overpass> {
   const file = `${CACHE}/${name}.json`;
   if (!REFETCH && existsSync(file)) return JSON.parse(readFileSync(file, 'utf8'));
   const b = `${BBOX.s},${BBOX.w},${BBOX.n},${BBOX.e}`;
@@ -64,14 +72,14 @@ async function overpass(name, body) {
       await sleep(3000); // be polite between layers
       return json;
     } catch (e) {
-      console.log(`  failed: ${e.message}; retrying`);
+      console.log(`  failed: ${(e as Error).message}; retrying`);
       await sleep(10000 * (attempt + 1));
     }
   }
   throw new Error(`overpass ${name} failed`);
 }
 
-async function demTile(z, x, y) {
+async function demTile(z: number, x: number, y: number) {
   const file = `tmp/dem/${z}-${x}-${y}.png`;
   if (REFETCH || !existsSync(file)) {
     const res = await fetch(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`, { headers: { 'User-Agent': UA } });
@@ -86,12 +94,12 @@ async function demTile(z, x, y) {
 }
 
 // --- geometry helpers ------------------------------------------------------------------------------
-function simplify(pts, tol) {
+function simplify(pts: Pt[], tol: number): Pt[] {
   if (pts.length < 4) return pts;
   const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
-  const stack = [[0, pts.length - 1]];
+  const stack: Pt[] = [[0, pts.length - 1]];
   while (stack.length) {
-    const [a, b] = stack.pop();
+    const [a, b] = stack.pop()!;
     const [ax, az] = pts[a], [bx, bz] = pts[b];
     const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1e-9;
     let best = -1, bi = -1;
@@ -104,26 +112,27 @@ function simplify(pts, tol) {
   return pts.filter((_, i) => keep[i]);
 }
 // a closed ring (no repeated end point), simplified in two halves so the fixed ends aren't the same point
-function simplifyRing(ring, tol) {
+function simplifyRing(ring: Pt[], tol: number) {
   if (ring.length < 4) return ring;
   let k = 1, best = -1;
   for (let i = 1; i < ring.length; i++) { const d = Math.hypot(ring[i][0] - ring[0][0], ring[i][1] - ring[0][1]); if (d > best) { best = d; k = i; } }
   const a = simplify(ring.slice(0, k + 1), tol), b = simplify([...ring.slice(k), ring[0]], tol);
   return a.concat(b.slice(1, -1));
 }
-const area = (ring) => { let s = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) s += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]); return s / 2; };
-function ringFrom(geom) {
+const area = (ring: Pt[]) => { let s = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) s += (ring[j][0] - ring[i][0]) * (ring[j][1] + ring[i][1]); return s / 2; };
+function ringFrom(geom: LatLon[]) {
   let pts = geom.map((g) => proj(g.lat, g.lon));
-  if (pts.length > 2 && pts[0][0] === pts.at(-1)[0] && pts[0][1] === pts.at(-1)[1]) pts.pop();
+  if (pts.length > 2 && pts[0][0] === pts.at(-1)![0] && pts[0][1] === pts.at(-1)![1]) pts.pop();
   return pts;
 }
 // closed rings out of a multipolygon's outer member ways (joined end to end)
-function outerRings(rel) {
-  const ways = (rel.members || []).filter((m) => m.type === 'way' && m.role !== 'inner' && m.geometry).map((m) => m.geometry.map((g) => [g.lat, g.lon]));
-  const rings = [];
-  const key = (p) => `${p[0].toFixed(7)},${p[1].toFixed(7)}`;
+function outerRings(rel: OsmElement) {
+  const ways = (rel.members || []).filter((m) => m.type === 'way' && m.role !== 'inner' && m.geometry).map((m) => m.geometry!.map((g): Pt => [g.lat, g.lon]));
+  const rings: Pt[][] = [];
+  // ways always have points, so their ends are there
+  const key = (p?: Pt) => `${p![0].toFixed(7)},${p![1].toFixed(7)}`;
   while (ways.length) {
-    let cur = ways.shift();
+    let cur = ways.shift()!;
     let guard = 0;
     while (key(cur[0]) !== key(cur.at(-1)) && guard++ < 500) {
       const i = ways.findIndex((w) => key(w[0]) === key(cur.at(-1)) || key(w.at(-1)) === key(cur.at(-1)));
@@ -136,7 +145,7 @@ function outerRings(rel) {
   return rings;
 }
 
-function parseLen(v) {
+function parseLen(v: string | undefined) {
   if (!v) return NaN;
   const s = String(v).trim().replace(',', '.');
   const ft = s.match(/^([\d.]+)\s*(ft|')/i);
@@ -144,15 +153,15 @@ function parseLen(v) {
   const m = s.match(/^([\d.]+)/);
   return m ? +m[1] : NaN;
 }
-const hash = (n) => { let h = n | 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0); };
+const hash = (n: number) => { let h = n | 0; h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); h = Math.imul(h ^ (h >>> 16), 0x45d9f3b); return ((h ^ (h >>> 16)) >>> 0); };
 
 // --- classes --------------------------------------------------------------------------------------
 export const BUILDING = ['house', 'apartments', 'commercial', 'office', 'civic', 'church', 'industrial', 'small', 'other'];
 export const STREET = ['motorway', 'primary', 'secondary', 'residential', 'service', 'pedestrian', 'footway', 'steps', 'cable', 'pier'];
 export const AREA = ['park', 'wood', 'scrub', 'grass', 'beach', 'water', 'pier', 'golf', 'cemetery', 'pitch', 'rock', 'parking'];
 
-function buildingClass(t, h) {
-  const b = t.building;
+function buildingClass(t: OsmTags, h: number) {
+  const b = String(t.building);
   if (t.amenity === 'place_of_worship' || /church|cathedral|chapel|temple|mosque|synagogue/.test(b)) return 'church';
   if (/house|detached|semidetached|terrace|bungalow|residential/.test(b)) return h > 18 ? 'apartments' : 'house';
   if (/apartments|dormitory|hotel/.test(b)) return 'apartments';
@@ -163,10 +172,10 @@ function buildingClass(t, h) {
   if (/garage|garages|shed|roof|carport|hut|cabin|toilets|service/.test(b)) return 'small';
   return 'other';
 }
-function guessHeight(t, cls, a, id) {
+function guessHeight(t: OsmTags, cls: string, a: number, id: number) {
   let h = parseLen(t.height);
   if (!(h > 0)) {
-    const lv = parseFloat(t['building:levels']);
+    const lv = parseFloat(t['building:levels'] ?? '');
     if (lv > 0) h = lv * 3.2 + (lv > 2 ? 1.5 : 1);
   }
   if (!(h > 0)) {
@@ -176,7 +185,7 @@ function guessHeight(t, cls, a, id) {
   }
   return Math.min(h, 330);
 }
-function streetClass(t) {
+function streetClass(t: OsmTags) {
   const h = t.highway;
   if (!h) return null;
   if (/^(motorway|trunk)(_link)?$/.test(h)) return 'motorway';
@@ -189,7 +198,7 @@ function streetClass(t) {
   if (/^(footway|path|cycleway|track|bridleway)$/.test(h)) return t.footway === 'sidewalk' || t.footway === 'crossing' ? null : 'footway';
   return null;
 }
-function areaClass(t) {
+function areaClass(t: OsmTags) {
   if (t.man_made === 'pier' || t.man_made === 'breakwater') return 'pier';
   if (t.natural === 'water' || t.waterway === 'riverbank' || t.landuse === 'reservoir' || t.landuse === 'basin') return 'water';
   if (t.leisure === 'golf_course' || t.golf) return 'golf';
@@ -213,26 +222,26 @@ const LAYERS = {
   trees: 'node["natural"="tree"];out skel;',
 };
 
-const data: any = {};
-for (const [name, body] of Object.entries(LAYERS)) data[name] = await overpass(name, body);
+const data = {} as Record<keyof typeof LAYERS, Overpass>;
+for (const [name, body] of Object.entries(LAYERS)) data[name as keyof typeof LAYERS] = await overpass(name, body);
 
 // elevation: terrarium tiles, resampled onto a regular meter grid
-const tileXY = (lat, lon, z) => [((lon + 180) / 360) * 2 ** z, ((1 - Math.log(Math.tan(lat * rad) + 1 / Math.cos(lat * rad)) / Math.PI) / 2) * 2 ** z];
+const tileXY = (lat: number, lon: number, z: number) => [((lon + 180) / 360) * 2 ** z, ((1 - Math.log(Math.tan(lat * rad) + 1 / Math.cos(lat * rad)) / Math.PI) / 2) * 2 ** z];
 const [tx0, ty0] = tileXY(DEM_BBOX.n, DEM_BBOX.w, DEM_ZOOM), [tx1, ty1] = tileXY(DEM_BBOX.s, DEM_BBOX.e, DEM_ZOOM);
-const tiles = new Map();
+const tiles = new Map<string, Float32Array>();
 for (let ty = Math.floor(ty0); ty <= Math.floor(ty1); ty++) for (let tx = Math.floor(tx0); tx <= Math.floor(tx1); tx++) tiles.set(`${tx},${ty}`, await demTile(DEM_ZOOM, tx, ty));
 console.log(`dem: ${tiles.size} tiles`);
-const demAt = (lat, lon) => {
+const demAt = (lat: number, lon: number) => {
   const [fx, fy] = tileXY(lat, lon, DEM_ZOOM);
   const px = (fx - Math.floor(fx)) * 256, py = (fy - Math.floor(fy)) * 256;
-  const sample = (tx, ty, x, y) => {
+  const sample = (tx: number, ty: number, x: number, y: number) => {
     // step across tile edges
     if (x > 255) { tx++; x -= 256; } if (y > 255) { ty++; y -= 256; }
     const t = tiles.get(`${tx},${ty}`); return t ? t[y * 256 + x] : 0;
   };
   const tx = Math.floor(fx), ty = Math.floor(fy), x0 = Math.floor(px - 0.5), y0 = Math.floor(py - 0.5);
   const u = px - 0.5 - x0, v = py - 0.5 - y0;
-  const g = (dx, dy) => sample(tx, ty, Math.max(0, x0 + dx), Math.max(0, y0 + dy));
+  const g = (dx: number, dy: number) => sample(tx, ty, Math.max(0, x0 + dx), Math.max(0, y0 + dy));
   return (g(0, 0) * (1 - u) + g(1, 0) * u) * (1 - v) + (g(0, 1) * (1 - u) + g(1, 1) * u) * v;
 };
 const [gx0, gz0] = proj(DEM_BBOX.n, DEM_BBOX.w), [gx1, gz1] = proj(DEM_BBOX.s, DEM_BBOX.e);
@@ -247,9 +256,9 @@ void ox; void oz;
 
 // buildings
 const Q = 0.5; // building vertex quantum, meters
-const bN = [], bH = [], bC = [], bV = [];
+const bN: number[] = [], bH: number[] = [], bC: number[] = [], bV: number[] = [];
 let skipped = 0;
-const addBuilding = (ring, t, id) => {
+const addBuilding = (ring: Pt[], t: OsmTags, id: number) => {
   ring = simplifyRing(ring, 0.6);
   let a = area(ring);
   if (Math.abs(a) < 14 || ring.length < 3) { skipped++; return; }
@@ -270,8 +279,8 @@ for (const el of data.buildings.elements) {
 console.log(`buildings: ${bN.length} (skipped ${skipped} tiny)`);
 
 // streets and cable car tracks (1 m quantum), and line-shaped piers
-const sN = [], sC = [], sV = [];
-const addLine = (pts, cls, tol) => {
+const sN: number[] = [], sC: number[] = [], sV: number[] = [];
+const addLine = (pts: Pt[], cls: string, tol: number) => {
   pts = simplify(pts, tol);
   if (pts.length < 2) return;
   for (let i = 0; i < pts.length; i += 1000) {
@@ -290,8 +299,8 @@ for (const el of data.streets.elements) {
   addLine(el.geometry.map((g) => proj(g.lat, g.lon)), cls, cls === 'footway' ? 2.5 : 1.2);
 }
 // areas (2 m quantum is plenty; 1 m to share the street encoding)
-const aN = [], aC = [], aV = [];
-const addArea = (ring, cls, close = true) => {
+const aN: number[] = [], aC: number[] = [], aV: number[] = [];
+const addArea = (ring: Pt[], cls: string, close = true) => {
   ring = close ? simplifyRing(ring, cls === 'pier' ? 0.8 : 2.0) : simplify(ring, 0.8);
   if (ring.length < 3 || Math.abs(area(ring)) < 40) return;
   if (ring.length > 65000) return;
@@ -304,18 +313,19 @@ for (const el of data.areas.elements) {
   if (!cls) continue;
   if (el.type === 'way' && el.geometry) {
     const ring = ringFrom(el.geometry);
-    const closed = el.geometry.length > 3 && el.geometry[0].lat === el.geometry.at(-1).lat && el.geometry[0].lon === el.geometry.at(-1).lon;
+    const closed = el.geometry.length > 3 && el.geometry[0].lat === el.geometry.at(-1)!.lat && el.geometry[0].lon === el.geometry.at(-1)!.lon;
     if (closed) addArea(ring, cls);
     else if (cls === 'pier') addLine(el.geometry.map((g) => proj(g.lat, g.lon)), 'pier', 0.8);
   } else if (el.type === 'relation') for (const ring of outerRings(el)) addArea(ring, cls);
 }
 // trees (1 m)
-const tV = [];
-for (const el of data.trees.elements) { const [x, z] = proj(el.lat, el.lon); tV.push(Math.round(x), Math.round(z)); }
+const tV: number[] = [];
+// trees are nodes, which have a place
+for (const el of data.trees.elements) { const [x, z] = proj(el.lat!, el.lon!); tV.push(Math.round(x), Math.round(z)); }
 console.log(`streets: ${sN.length}, areas: ${aN.length}, trees: ${tV.length / 2}`);
 
 // --- write ----------------------------------------------------------------------------------------
-const sections: [string, any][] = [
+const sections: [string, Int16Array | Uint16Array | Uint8Array][] = [
   ['dem', new Int16Array(dem)],
   ['bN', new Uint8Array(bN)], ['bH', new Uint16Array(bH)], ['bC', new Uint8Array(bC)], ['bV', new Int16Array(bV)],
   ['sN', new Uint16Array(sN)], ['sC', new Uint8Array(sC)], ['sV', new Int16Array(sV)],
@@ -328,7 +338,7 @@ const header = {
   quantum: { building: Q, line: 1, area: 1, tree: 1 },
   classes: { building: BUILDING, street: STREET, area: AREA },
   credits: 'Map data © OpenStreetMap contributors (ODbL). Elevation: AWS Terrain Tiles (Tilezen), from USGS 3DEP.',
-  sections: [],
+  sections: [] as { name: string; type: string; offset: number; length: number }[],
 };
 let off = 0;
 for (const [name, arr] of sections) { off = Math.ceil(off / 4) * 4; header.sections.push({ name, type: arr.constructor.name, offset: off, length: arr.length }); off += arr.byteLength; }
