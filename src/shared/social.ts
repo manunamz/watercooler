@@ -5,10 +5,12 @@
 // X, Facebook and Instagram have no API for reading a personal feed (X's is paid), so they're not here.
 
 import { cleanText, parseFeed } from './feeds.js';
+import { CLUSTERERS } from './rank.js';
 import type { Http } from './http.js';
 import type { Article, Network, Post, SocialFeed, SocialSettings, SocialSource } from './types.js';
 
 export const NETWORKS: Record<Network, { name: string; icon: string }> = {
+  breaking: { name: 'Breaking news', icon: '🚨' },
   bluesky: { name: 'Bluesky', icon: '🦋' },
   mastodon: { name: 'Mastodon', icon: '🐘' },
   x: { name: 'X', icon: '𝕏' },
@@ -22,10 +24,11 @@ export const BSKY_DISCOVER = 'at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.fee
 export function defaultSocial(): SocialSettings {
   return {
     show: true,
+    breakingAdded: true,
     refreshMins: 10,
     sources: [
-      { id: 'bsky-discover', type: 'bluesky', mode: 'feed', feed: BSKY_DISCOVER, name: 'Bluesky Discover', enabled: true },
-      { id: 'masto-trends', type: 'mastodon', mode: 'trends', instance: 'mastodon.social', name: 'Trending on mastodon.social', enabled: true },
+      // the news as it breaks, from the big outlets; social networks are yours to add
+      { id: 'breaking', type: 'breaking', name: 'Breaking news', enabled: true },
     ],
   };
 }
@@ -227,7 +230,65 @@ async function x(http: Http, src: SocialSource): Promise<Post[]> {
   return xPosts(await xGet(http, src, `/users/${id}/tweets?max_results=40&exclude=replies,retweets&${X_FIELDS}`));
 }
 
-const FETCHERS: Record<Network, (http: Http, src: SocialSource) => Promise<Post[]>> = { bluesky, mastodon, x, rss };
+// --- breaking news ---------------------------------------------------------------------------------
+// The newest stories across the big outlets' "latest" feeds, across the spectrum. The same story
+// from several outlets becomes one item, credited to whoever had it first, with the others counted.
+// (CNN's and MSNBC's RSS feeds no longer update, so they aren't here.)
+
+export const BREAKING_OUTLETS: readonly { id: string; name: string; url: string }[] = [
+  { id: 'nbc', name: 'NBC News', url: 'https://feeds.nbcnews.com/nbcnews/public/news' },
+  { id: 'fox', name: 'Fox News', url: 'https://moxie.foxnews.com/google-publisher/latest.xml' },
+  { id: 'cbs', name: 'CBS News', url: 'https://www.cbsnews.com/latest/rss/main' },
+  { id: 'abc', name: 'ABC News', url: 'https://feeds.abcnews.com/abcnews/usheadlines' },
+  { id: 'npr', name: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml' },
+  { id: 'nyt', name: 'The New York Times', url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml' },
+  { id: 'wapo', name: 'The Washington Post', url: 'https://feeds.washingtonpost.com/rss/national' },
+  { id: 'wsj', name: 'The Wall Street Journal', url: 'https://feeds.content.dowjones.io/public/rss/RSSWorldNews' },
+  { id: 'bbc', name: 'BBC News', url: 'https://feeds.bbci.co.uk/news/rss.xml' },
+  { id: 'pbs', name: 'PBS NewsHour', url: 'https://www.pbs.org/newshour/feeds/rss/headlines' },
+  { id: 'hill', name: 'The Hill', url: 'https://thehill.com/news/feed/' },
+];
+
+/** How far back "breaking" reaches. */
+const BREAKING_HOURS = 12;
+/** How many of each outlet's newest stories make the cut. */
+const PER_OUTLET = 8;
+
+async function breaking(http: Http, src: SocialSource, now = Date.now()): Promise<Post[]> {
+  const outlets = BREAKING_OUTLETS.filter((o) => !src.outlets?.length || src.outlets.includes(o.id));
+  const lists = await Promise.all(outlets.map(async (o) => {
+    try {
+      const r = await http.get(o.url);
+      if (!r.ok) return [];
+      // each outlet's newest few, so one busy feed doesn't crowd out the rest
+      return parseFeed(await r.text(), { id: o.id, name: o.name }).sort((x, y) => (y.published || 0) - (x.published || 0)).slice(0, PER_OUTLET);
+    } catch { return []; }
+  }));
+  const fresh = lists.flat().filter((i) => i.published && now - i.published < BREAKING_HOURS * 3600_000 && i.published <= now + 600_000);
+  if (!fresh.length) throw new Error(lists.flat().length ? 'nothing new in the last 12 hours' : 'none of the outlets answered');
+  const clusters = await CLUSTERERS.get('keywords')!.cluster(fresh);
+  return clusters.map((c) => {
+    const items = [...c.items].sort((a, b) => (a.published || 0) - (b.published || 0));
+    const first = items[0];
+    const lead = items.find((i) => i.image) || first;
+    const names = [...new Set(items.map((i) => i.source))];
+    return {
+      id: `breaking:${first.url}`,
+      network: 'breaking' as const,
+      author: { name: first.source, handle: names.length > 1 ? `+${names.length - 1} more` : now - (first.published || 0) < 30 * 60_000 ? 'just in' : '', avatar: '' },
+      text: lead.summary && lead.summary.length > 40 ? `${lead.title} — ${lead.summary.slice(0, 160).replace(/\s+\S*$/, '')}…` : lead.title,
+      url: first.url,
+      link: '',
+      image: lead.image || '',
+      // newest development first: a story comes back up when another outlet picks it up
+      createdAt: Math.max(...items.map((i) => i.published || 0)),
+      likes: 0, reposts: 0, replies: 0,
+      outlets: names,
+    };
+  });
+}
+
+const FETCHERS: Record<Network, (http: Http, src: SocialSource) => Promise<Post[]>> = { breaking, bluesky, mastodon, x, rss };
 
 /**
  * Posts from every enabled source, newest first, de-duplicated; errors come back by source name.

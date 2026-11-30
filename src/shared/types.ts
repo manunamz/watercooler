@@ -137,7 +137,7 @@ export interface Edition {
   errors?: string[];
 }
 
-export type Network = 'bluesky' | 'mastodon' | 'x' | 'rss';
+export type Network = 'breaking' | 'bluesky' | 'mastodon' | 'x' | 'rss';
 
 /** A post on the social feed rail, the same shape whatever network it's from. */
 export interface Post {
@@ -153,6 +153,8 @@ export interface Post {
   reposts: number;
   replies: number;
   repostedBy?: string;
+  /** Breaking news: every outlet running the story, the first to report it first. */
+  outlets?: string[];
 }
 
 /** Where the social feed reads from. Which fields matter depends on `type` and `mode`. */
@@ -175,12 +177,16 @@ export interface SocialSource {
   bearer?: string;
   listId?: string;
   query?: string;
+  /** Breaking news: which outlets' latest feeds to compile (ids from BREAKING_OUTLETS; all if unset). */
+  outlets?: string[];
   /** A feed read as posts. */
   url?: string;
 }
 
 export interface SocialSettings {
   show: boolean;
+  /** Breaking news has been offered to this player's feed (it's added once, then theirs to remove). */
+  breakingAdded?: boolean;
   collapsed?: boolean;
   refreshMins: number;
   sources: SocialSource[];

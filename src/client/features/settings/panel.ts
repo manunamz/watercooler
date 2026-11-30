@@ -3,7 +3,7 @@ import { detectLocal, listModels, testProvider } from '../../llm/providers';
 import { PERSONAS, personaByKey } from '../../../shared/personas';
 import { LIBRARY, PRESETS, SECTION_NAMES, presetSources } from '../../../shared/feeds';
 import { CLUSTERERS, CUSTOM_EXAMPLE, RANKERS, customRanker } from '../../../shared/rank';
-import { BSKY_DISCOVER, NETWORKS } from '../../../shared/social';
+import { BREAKING_OUTLETS, BSKY_DISCOVER, NETWORKS } from '../../../shared/social';
 import { DEMO, demoNote } from '../../demo';
 import { LOOK_OPTIONS, randomLook } from '../coworkers/look';
 import { KOKORO_VOICES } from '../speech/speech';
@@ -193,9 +193,10 @@ export class SettingsPanel {
   /** The social feed: its sources, and adding one (Bluesky, Mastodon, or any feed read as posts). */
   socialCard() {
     const so = this.s.social;
-    const kind = this.newSocial || 'bluesky';
+    const kind = this.newSocial || 'breaking';
     const desc = (x: SocialSource) => x.type === 'bluesky' ? (x.mode === 'timeline' ? `your timeline (${x.handle})` : x.mode === 'author' ? `posts by ${x.actor}` : x.feed === BSKY_DISCOVER ? 'Discover feed' : 'custom feed')
       : x.type === 'mastodon' ? `${x.mode === 'home' ? 'your home timeline' : x.mode === 'tag' ? `#${x.tag}` : x.mode === 'local' ? 'local timeline' : 'trending'} on ${x.instance}`
+      : x.type === 'breaking' ? `${x.outlets?.length || BREAKING_OUTLETS.length} outlets’ latest stories, newest first`
       : x.type === 'x' ? (x.mode === 'list' ? `list ${x.listId}` : x.mode === 'search' ? `search: ${x.query}` : `posts by @${(x.actor || '').replace(/^@/, '')}`) + ' (your API token)'
       : x.url;
     const fields: Record<Network, string> = {
@@ -207,6 +208,8 @@ export class SettingsPanel {
         <select data-ns="mode"><option value="trends">Trending (no login)</option><option value="tag">A hashtag</option><option value="local">Local timeline</option><option value="home">My home timeline (token)</option></select>
         <input data-ns="tag" placeholder="hashtag, e.g. news" spellcheck="false">
         <input data-ns="token" type="password" placeholder="access token (Preferences → Development)" autocomplete="off">`,
+      breaking: `<span class="muted small" style="flex-basis:100%">The newest stories from these outlets’ latest feeds, the same story from several merged into one:</span>
+        ${BREAKING_OUTLETS.map((o) => `<label class="check"><input type="checkbox" data-outlet="${o.id}" checked> ${esc(o.name)}</label>`).join('')}`,
       x: `<select data-ns="mode"><option value="account">One account's posts</option><option value="list">A list</option><option value="search">A search</option></select>
         <input data-ns="actor" placeholder="handle, e.g. nasa (for one account)" spellcheck="false">
         <input data-ns="listId" placeholder="list id (the number in the list's URL)" spellcheck="false">
@@ -218,7 +221,7 @@ export class SettingsPanel {
     return `
       <section class="card">
         <h4>Social feed</h4>
-        <p class="muted small">Posts scroll along the bottom (📱, or F). Coworkers sometimes bring them up, and so can you. X works with your own API token (reading needs a paid X plan); Facebook and Instagram have no API for reading your feed, so they aren't here.</p>
+        <p class="muted small">Posts scroll along the bottom (📱, or F). Coworkers sometimes bring them up, and so can you. Breaking news is on to start; add Bluesky, Mastodon, X (with your own API token; reading needs a paid X plan) or any feed. Facebook and Instagram have no API for reading your feed, so they aren't here.</p>
         <div class="row"><label class="check"><input type="checkbox" data-social-show ${so.show !== false ? 'checked' : ''}> Show the feed</label>
           <label class="inline">Refresh every<input type="number" min="2" max="240" data-social-num="refreshMins" value="${so.refreshMins || 10}"> min</label></div>
         <ul class="sources">${(so.sources || []).map((x, i) => `
@@ -233,7 +236,7 @@ export class SettingsPanel {
   }
 
   addSocial() {
-    const kind = this.newSocial || 'bluesky';
+    const kind = this.newSocial || 'breaking';
     const v = (k: string) => this.body.querySelector<HTMLInputElement>(`[data-ns="${k}"]`)?.value.trim() || '';
     const id = `${kind}-${Date.now().toString(36)}`;
     let src: Omit<SocialSource, 'enabled'>;
@@ -246,6 +249,10 @@ export class SettingsPanel {
       const mode = v('mode'), instance = v('instance') || 'mastodon.social';
       if (mode === 'home' && !v('token')) return this.toast?.('Your home timeline needs an access token.');
       src = { id, type: 'mastodon', mode, instance, tag: v('tag').replace(/^#/, '') || 'news', token: v('token'), name: mode === 'home' ? `My ${instance}` : mode === 'tag' ? `#${v('tag').replace(/^#/, '') || 'news'}` : `${mode === 'local' ? 'Local' : 'Trending'} on ${instance}` };
+    } else if (kind === 'breaking') {
+      const picked = [...this.body.querySelectorAll<HTMLInputElement>('[data-outlet]')].filter((c) => c.checked).map((c) => c.dataset.outlet!);
+      if (!picked.length) return this.toast?.('Pick at least one outlet.');
+      src = { id, type: 'breaking', outlets: picked.length === BREAKING_OUTLETS.length ? undefined : picked, name: picked.length === BREAKING_OUTLETS.length ? 'Breaking news' : `Breaking: ${picked.length} outlets` };
     } else if (kind === 'x') {
       const mode = v('mode') || 'account';
       if (!v('bearer')) return this.toast?.('X needs your API bearer token (developer.x.com).');

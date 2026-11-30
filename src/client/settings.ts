@@ -56,6 +56,14 @@ export function loadSettings(): Settings {
     if (!s.providers.some((p) => p.id === 'demo')) s.providers.unshift({ ...DEMO_PROVIDER });
     s.agents = (s.agents || []).slice(0, 6).map((a) => ({ ...agentFromPersona(a.persona || 'dana'), ...a }));
     if (!s.agents.length) s.agents = d.agents;
+    // once: breaking news joins the feed of anyone who set theirs up before it existed
+    // (read from what was saved: the defaults already say it's been offered)
+    if (!raw.social?.breakingAdded) {
+      if (!s.social.sources.some((x) => x.type === 'breaking')) s.social.sources.unshift({ id: 'breaking', type: 'breaking', name: 'Breaking news', enabled: true });
+      s.social.breakingAdded = true;
+    }
+    // ABC's "top stories" feed stopped updating; its US headlines feed is the live one
+    for (const src of s.news.sources || []) if (src.url === 'https://feeds.abcnews.com/abcnews/topstories') src.url = 'https://feeds.abcnews.com/abcnews/usheadlines';
     return s;
   } catch { return d; }
 }

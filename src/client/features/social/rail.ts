@@ -135,7 +135,7 @@ export class FeedRail {
       ${p.repostedBy ? `<div class="rt">↻ ${esc(p.repostedBy)} reposted</div>` : ''}
       <div class="body"><p>${esc(p.text)}</p>${p.image ? `<img class="pic" src="${img(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</div>
       <footer>
-        ${p.network === 'rss' ? '' : `<span class="stats">♥ ${count(p.likes)} · ↻ ${count(p.reposts)} · 💬 ${count(p.replies)}</span>`}
+        ${p.network === 'breaking' ? `<span class="stats" title="${esc((p.outlets || []).join(', '))}">📰 ${(p.outlets || []).length} outlet${(p.outlets || []).length === 1 ? '' : 's'}</span>` : p.network === 'rss' ? '' : `<span class="stats">♥ ${count(p.likes)} · ↻ ${count(p.reposts)} · 💬 ${count(p.replies)}</span>`}
         <span class="spacer"></span>
         <a href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener noreferrer" title="Open on ${net.name}">↗</a>
         <button data-bring="${esc(p.id)}" title="Bring it up at the cooler">💬 Bring up</button>

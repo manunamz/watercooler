@@ -11,7 +11,7 @@ export const LIBRARY: FeedSource[] = [
   { id: 'npr', name: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml', group: 'US mainstream' },
   { id: 'cbs', name: 'CBS News', url: 'https://www.cbsnews.com/latest/rss/main', group: 'US mainstream' },
   { id: 'nbc', name: 'NBC News', url: 'https://feeds.nbcnews.com/nbcnews/public/news', group: 'US mainstream' },
-  { id: 'abc', name: 'ABC News', url: 'https://feeds.abcnews.com/abcnews/topstories', group: 'US mainstream' },
+  { id: 'abc', name: 'ABC News', url: 'https://feeds.abcnews.com/abcnews/usheadlines', group: 'US mainstream' },
   { id: 'fox', name: 'Fox News', url: 'https://moxie.foxnews.com/google-publisher/latest.xml', group: 'US mainstream' },
   { id: 'nyt', name: 'The New York Times', url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml', group: 'US mainstream' },
   { id: 'gnews', name: 'Google News (US top stories)', url: 'https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en', group: 'US mainstream', signal: true },

@@ -68,3 +68,50 @@ test('x: errors say what to do', async () => {
 test('x: a page with no posts is just empty', () => {
   assert.deepEqual(xPosts({}), []);
 });
+
+// --- breaking news ------------------------------------------------------------------------------------
+import { BREAKING_OUTLETS, defaultSocial } from '../src/shared/social';
+import { useXmlParser } from '../src/shared/feeds';
+import { DOMParser } from 'linkedom';
+
+useXmlParser((text) => new DOMParser().parseFromString(text, 'text/xml') as unknown as ReturnType<Parameters<typeof useXmlParser>[0]>);
+
+const rssOf = (items: [string, string, number][]) => `<?xml version="1.0"?><rss><channel>${items.map(([title, link, ago]) => `<item><title>${title}</title><link>${link}</link><pubDate>${new Date(Date.now() - ago * 3600e3).toUTCString()}</pubDate></item>`).join('')}</channel></rss>`;
+
+function feedHttp(byOutlet: Record<string, string>): Http {
+  return {
+    get: async (url) => {
+      const o = BREAKING_OUTLETS.find((x) => x.url === url);
+      return o && byOutlet[o.id] ? new Response(byOutlet[o.id]) : new Response('', { status: 404 });
+    },
+    call: async () => new Response('{}'),
+  };
+}
+
+test('breaking: is the only default, and one story from several outlets is one item', async () => {
+  const d = defaultSocial();
+  assert.deepEqual(d.sources.map((s) => s.type), ['breaking']);
+  const http = feedHttp({
+    fox: rssOf([['Senate passes stopgap spending bill hours before shutdown deadline', 'https://fox/1', 1]]),
+    npr: rssOf([['Senate passes stopgap spending bill ahead of shutdown deadline', 'https://npr/1', 2], ['Old story from yesterday morning', 'https://npr/2', 30]]),
+    bbc: rssOf([['Volcano erupts in Iceland, flights diverted', 'https://bbc/1', 0.5]]),
+  });
+  const feed = await loadSocial(d, http);
+  assert.deepEqual(feed.errors, []);
+  assert.equal(feed.posts.length, 2, 'the two Senate headlines merge; the 30-hour-old one is dropped');
+  const senate = feed.posts.find((p) => /Senate/.test(p.text))!;
+  assert.equal(senate.network, 'breaking');
+  assert.equal(senate.author.name, 'NPR', 'credited to whoever had it first');
+  assert.equal(senate.author.handle, '+1 more');
+  assert.deepEqual(senate.outlets, ['NPR', 'Fox News']);
+  assert.equal(feed.posts[0].text.startsWith('Volcano'), true, 'newest first');
+});
+
+test('breaking: only the outlets picked, and a clear error when nothing is fresh', async () => {
+  const http = feedHttp({ fox: rssOf([['Only Fox has this one today', 'https://fox/9', 1]]), npr: rssOf([['Stale NPR story from last week', 'https://npr/9', 100]]) });
+  const npr = await loadSocial({ show: true, refreshMins: 10, sources: [{ id: 'b', type: 'breaking', enabled: true, outlets: ['npr'] }] }, http);
+  assert.equal(npr.posts.length, 0);
+  assert.match(npr.errors[0], /nothing new in the last 12 hours/);
+  const fox = await loadSocial({ show: true, refreshMins: 10, sources: [{ id: 'b', type: 'breaking', enabled: true, outlets: ['fox'] }] }, http);
+  assert.equal(fox.posts[0].author.name, 'Fox News');
+});
