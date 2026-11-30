@@ -32,7 +32,7 @@ export function exclusions() {
   const list = [['salesforce', 45], ['transamerica', 42], ['coit', 22], ['ferry', 95], ['church', 30], ['palace', 70], ['alcatraz', 260]];
   const out = list.map(([k, r]) => { const [x, z] = ll(...SITES[k]); return { x, z, r }; });
   // our own tower, which we're standing in
-  out.push({ x: 0, z: 0, r: 40 });
+  out.push({ x: 0, z: 0, r: 55 });
   // the Painted Ladies' row
   const [ax, az] = ll(...SITES.ladiesN), [bx, bz] = ll(...SITES.ladiesS);
   for (let u = 0; u <= 1.001; u += 0.25) out.push({ x: lerp(ax, bx, u) + 2, z: lerp(az, bz, u), r: 12 });

@@ -163,7 +163,7 @@ export class World {
         drag.moved += Math.abs(dx) + Math.abs(dy);
         drag.x = e.clientX; drag.y = e.clientY;
         const k = 0.0042 * (this.camera.fov / 58);
-        this.yawT = clamp(this.yawT - dx * k, -1.45, 1.45);
+        this.yawT = clamp(this.yawT - dx * k, -3.1, 3.1);
         this.pitchT = clamp(this.pitchT - dy * k, -0.75, 0.55);
         this.lastInput = this.t;
       }
@@ -183,8 +183,8 @@ export class World {
     window.addEventListener('keydown', (e) => {
       if (this.mode !== 'play' || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
       const k = 0.12;
-      if (e.key === 'ArrowLeft' || e.key === 'a') { this.yawT = clamp(this.yawT + k, -1.45, 1.45); this.lastInput = this.t; }
-      if (e.key === 'ArrowRight' || e.key === 'd') { this.yawT = clamp(this.yawT - k, -1.45, 1.45); this.lastInput = this.t; }
+      if (e.key === 'ArrowLeft' || e.key === 'a') { this.yawT = clamp(this.yawT + k, -3.1, 3.1); this.lastInput = this.t; }
+      if (e.key === 'ArrowRight' || e.key === 'd') { this.yawT = clamp(this.yawT - k, -3.1, 3.1); this.lastInput = this.t; }
       if (e.key === 'ArrowUp' || e.key === 'w') { this.pitchT = clamp(this.pitchT + k * 0.7, -0.75, 0.55); this.lastInput = this.t; }
       if (e.key === 'ArrowDown' || e.key === 's') { this.pitchT = clamp(this.pitchT - k * 0.7, -0.75, 0.55); this.lastInput = this.t; }
     });

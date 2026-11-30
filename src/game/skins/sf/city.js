@@ -456,7 +456,7 @@ function buildTrees(ctx, data, low, high) {
   const { group } = ctx;
   const r = rng(808);
   const pts = [];
-  const cap = low ? 3000 : high ? 14000 : 7000;
+  const cap = low ? 2500 : high ? 12000 : 5500;
   for (let i = 0; i < data.tV.length / 2; i++) {
     const x = data.tV[i * 2], z = data.tV[i * 2 + 1];
     if (Math.hypot(x, z) < 5500 && inView(x, z)) pts.push([x, z, 0.7]);

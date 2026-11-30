@@ -11,6 +11,8 @@ import { box, canvasTexture, cyl, place, rng, tint } from '../../util.js';
 
 export const RW = 6, RZ0 = -4.2, RZ1 = 4.2, RH = 3.3; // room: x in [-RW, RW], z in [RZ0, RZ1], ceiling RH
 export const GLASS_Z1 = 0.6; // the left wall is glass from RZ0 up to here
+// open plan: where the back wall stops, and the partition left of the right wall (behind the bookshelf)
+const BACK_X1 = 4.6, BACK_SOLID = 0.8, PART_Z0 = 0.6, PART_Z1 = 3.8;
 
 const INK = 0x2b2d42;
 const C = {
@@ -204,7 +206,7 @@ function book(out, x, y, z, ry, h, t, d, color) {
 }
 
 // --- the room -------------------------------------------------------------------------------
-export function buildInterior(group, statics, glossies, updaters, r, { quality = 'high' } = {}) {
+export function buildInterior(group, statics, glossies, updaters, r, { quality = 'high', openPlan = false } = {}) {
   let bonsai = null;
   const S = statics, G = glossies;
   const glows = [];
@@ -218,7 +220,8 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
   ceil.rotation.x = Math.PI / 2; ceil.position.set(0, RH, (RZ0 + RZ1) / 2); group.add(ceil);
   // a soffit band round the ceiling edge, the window head
   S.push(box(RW * 2, 0.22, 0.3, C.trim, 0, RH - 0.22, RZ0 + 0.15), box(0.3, 0.22, RZ1 - RZ0, C.trim, -RW + 0.15, RH - 0.22, 0));
-  S.push(box(RW * 2, 0.22, 0.3, C.trim, 0, RH - 0.22, RZ1 - 0.15), box(0.3, 0.22, RZ1 - RZ0, C.trim, RW - 0.15, RH - 0.22, 0));
+  if (openPlan) S.push(box(BACK_X1 + RW, 0.22, 0.3, C.trim, (BACK_X1 - RW) / 2, RH - 0.22, RZ1 - 0.15));
+  else S.push(box(RW * 2, 0.22, 0.3, C.trim, 0, RH - 0.22, RZ1 - 0.15), box(0.3, 0.22, RZ1 - RZ0, C.trim, RW - 0.15, RH - 0.22, 0));
 
   // walls: cream above a sage wainscot with a cream rail and a walnut skirting
   const wall = (len, cx, cz, ry) => {
@@ -234,8 +237,27 @@ export function buildInterior(group, statics, glossies, updaters, r, { quality =
     S.push(rbc(len, 0.05, 0.05, 0.02, C.trim, cx + Math.sin(ry) * 0.02, 1.0, cz + Math.cos(ry) * 0.02, 0, ry));
     S.push(rbc(len, 0.12, 0.04, 0.015, C.base, cx + Math.sin(ry) * 0.02, 0.06, cz + Math.cos(ry) * 0.02, 0, ry));
   };
-  wall(RW * 2, 0, RZ1, Math.PI);
-  wall(RZ1 - RZ0, RW, 0, -Math.PI / 2);
+  if (openPlan) {
+    // the lounge opens onto the floor: the back wall stops short of the corner (a way through by the
+    // credenza), and the right wall is just a partition behind the bookshelf, sofa-backed to the office
+    wall(BACK_SOLID + RW, (BACK_SOLID - RW) / 2, RZ1, Math.PI);
+    S.push(box(BACK_SOLID + RW, RH, 0.14, 0xf1e6d2, (BACK_SOLID - RW) / 2, 0, RZ1 + 0.08));
+    // past the bar the wall turns to glass over a low sage band, with a panel for the poster and prints
+    const gx0 = BACK_SOLID, gx1 = BACK_X1, gw = gx1 - gx0;
+    S.push(box(gw, 1.0, 0.16, C.wainscot, (gx0 + gx1) / 2, 0, RZ1 + 0.02), box(gw, 0.05, 0.22, C.trim, (gx0 + gx1) / 2, 1.0, RZ1 + 0.02));
+    S.push(box(2.25, 1.62, 0.14, C.wall, 3.35, 1.0, RZ1 + 0.02), box(2.3, 0.05, 0.2, C.trim, 3.35, 2.62, RZ1 + 0.02));
+    const gp = new THREE.Mesh(new THREE.PlaneGeometry(gw, RH), new THREE.MeshPhysicalMaterial({ color: 0xd6f1ff, transparent: true, opacity: 0.1, roughness: 0.02, depthWrite: false })); gp.position.set((gx0 + gx1) / 2, RH / 2, RZ1 + 0.02); group.add(gp);
+    for (const x of [gx0, 2.2, gx1]) G.push(rb(0.07, RH, 0.09, 0.02, INK, x, 0, RZ1 + 0.02));
+    G.push(box(gw, 0.08, 0.1, INK, (gx0 + gx1) / 2, RH - 0.3, RZ1 + 0.02));
+    S.push(box(0.2, RH, 0.2, C.trim, BACK_X1, 0, RZ1 + 0.02));
+    wall(PART_Z1 - PART_Z0, RW, (PART_Z0 + PART_Z1) / 2, -Math.PI / 2);
+    S.push(box(0.14, RH, PART_Z1 - PART_Z0, 0xf1e6d2, RW + 0.08, 0, (PART_Z0 + PART_Z1) / 2));
+    for (const z of [PART_Z0, PART_Z1]) S.push(box(0.2, RH, 0.2, C.trim, RW + 0.02, 0, z));
+    S.push(box(0.3, 0.22, PART_Z1 - PART_Z0, C.trim, RW - 0.15, RH - 0.22, (PART_Z0 + PART_Z1) / 2));
+  } else {
+    wall(RW * 2, 0, RZ1, Math.PI);
+    wall(RZ1 - RZ0, RW, 0, -Math.PI / 2);
+  }
   wall(RZ1 - GLASS_Z1, -RW, (GLASS_Z1 + RZ1) / 2, Math.PI / 2);
 
   // glass, with ink mullions and a low sill

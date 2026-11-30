@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { buildInterior, RH } from './sf/interior.js';
+import { buildOpenPlan } from './sf/openplan.js';
 import { buildRealCity } from './sf/realcity.js';
 import { buildClouds } from './sf/landmarks.js';
 import { CITY_YAW } from './sf/geo.js';
@@ -43,7 +44,9 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
   const phaseId = phase === 'live' ? phaseForHour(new Date().getHours() + new Date().getMinutes() / 60) : phase;
   const P = PHASES[phaseId] || PHASES.golden;
 
-  const room = buildInterior(group, statics, glossies, updaters, r, { quality });
+  const room = buildInterior(group, statics, glossies, updaters, r, { quality, openPlan: true });
+  // the rest of the floor: open-plan desks and the people working at them
+  const office = buildOpenPlan(group, updaters, quality, r);
   group.add(merged(statics, vc({ roughness: 0.75 })));
   group.add(merged(glossies, vc({ roughness: 0.3, metalness: 0.2 })));
 
@@ -111,6 +114,16 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
   const warm3 = new THREE.PointLight(0xffe0b8, 3.5 * P.room, 7, 1.6); warm3.position.set(-1.2, RH - 1.1, 2.8);
   const warm4 = new THREE.PointLight(0xffc890, 2.5 * P.room, 5, 1.6); warm4.position.set(-4.9, 1.6, 2.6);
   lights.add(warm, warm2, warm3, warm4);
+  // the open-plan floor: its ceiling panels glow, a warm wash keeps it from going dark at night,
+  // and (above low quality) two broad lights over the desks
+  office.panelMat.emissiveIntensity = 0.5 + P.room * 0.6;
+  office.screenMat.emissiveIntensity = 0.5 + P.room * 0.5;
+  for (const m of [office.staticMat, office.carpet]) { m.emissive = new THREE.Color(0xfff0dc); m.emissiveIntensity = 0.03 + P.room * 0.07; }
+  if (quality !== 'low') {
+    const o1 = new THREE.PointLight(0xfff0dc, 9 * P.room, 22, 1.2); o1.position.set(16, RH - 0.4, 2);
+    const o2 = new THREE.PointLight(0xfff0dc, 9 * P.room, 22, 1.2); o2.position.set(8, RH - 0.4, 17);
+    lights.add(o1, o2);
+  }
   room.glowMat.emissiveIntensity = 0.7 + P.room * 0.5;
   room.fairyMat.emissiveIntensity = 0.5 + P.room * 0.8;
   // the glass glints read as glass by day; by night they just catch the lamps
@@ -128,7 +141,7 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
     ambience: 'fancy',
     far: 30000,
     phase: phaseId,
-    flavor: `You're in a fancy corner office about forty floors up in San Francisco, floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, a sleeping corgi, cucumber water in the cooler.`,
+    flavor: `You're in the cozy lounge corner of a big open-plan office floor about forty floors up in San Francisco, with dozens of other coworkers busy at their desk pods behind you, and floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, a sleeping corgi, cucumber water in the cooler.`,
     update(dt, t) { for (const u of updaters) u(dt, t); },
   };
 }
