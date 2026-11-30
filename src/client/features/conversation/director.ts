@@ -347,11 +347,14 @@ export class Director {
       const ready = p.say.length > 0 && t - turn.activeAt! > (s.showThoughts && p.think ? 1.2 : 0.3);
       // a speaking coworker keeps thinking until their first sentence has a voice
       const voiced = !speaks(this, turn) || (turn.sents?.length && turn.sents[0].state !== 'synth');
-      const go = ready && voiced;
+      // while the player holds a bubble to read it, nobody new starts talking and the text waits
+      const holding = !!this.bubbles.held;
+      const go = ready && voiced && !(holding && a.thinking);
       if (go) {
         if (a.thinking) { a.thinking = false; a.speaking = true; turn.speakAt = t; }
-        if (speaks(this, turn)) playSpeech(this, turn, t);
-        else revealText(this, turn, dt);
+        // (held: a sentence already playing finishes, the next one waits)
+        if (speaks(this, turn)) { if (!holding || (turn.playing && !turn.playing.ended)) playSpeech(this, turn, t); }
+        else if (!holding) revealText(this, turn, dt);
         const shown = Math.floor(turn.revealed);
         if (shown !== turn.shown) { turn.shown = shown; this.bubbles.speech(a, p.say.slice(0, shown), { captions: !speaks(this, turn) || s.captions }); }
         // listeners react halfway through, again at the end
@@ -359,14 +362,15 @@ export class Director {
         const spoken = !speaks(this, turn) || (turn.sents && (turn.playIdx || 0) >= turn.sents.length && !turn.playing);
         if (turn.revealed >= p.say.length && turn.streamDone && spoken) {
           if (!turn.doneAt) { turn.doneAt = t; a.talkTarget = 0; }
-          if (t - turn.doneAt > 0.9) this.finish(turn);
+          if (holding) turn.doneAt = t;
+          else if (t - turn.doneAt > 0.9) this.finish(turn);
         }
       }
     }
 
     // idle banter
     if (!this.active && !this.queue.length && this.started && !this.paused && this.edition && s.idleBanter && this.agents.length && document.visibilityState === 'visible') {
-      this.idleT += dt;
+      if (!this.bubbles.held) this.idleT += dt;
       if (this.idleT > this.idleLimit && this.idleRun < 4) {
         this.idleT = 0; this.idleLimit = rand(22, 42); this.idleRun++;
         const last = this.history[this.history.length - 1];

@@ -57,6 +57,9 @@ kbd { display: inline-block; min-width: 22px; text-align: center; font: 900 0.85
 .agent-ui .speech, .agent-ui .thought { display: none; position: relative; }
 .agent-ui .speech.on, .agent-ui .thought.on { display: block; animation: pop 0.25s cubic-bezier(.2,1.4,.4,1); }
 /* speech: a cream card with an ink outline that runs unbroken down its tail */
+.agent-ui .speech.on { pointer-events: auto; }
+.agent-ui .speech.held { outline: 3px dashed var(--accent); outline-offset: 3px; }
+.agent-ui .speech.held .text::after { content: ' ⏸'; font-size: 12px; opacity: 0.6; }
 .agent-ui .speech { background: var(--paper); color: var(--ink); padding: 9px 14px; border: var(--border); border-radius: 18px; font: 700 15px/1.35 var(--ui); box-shadow: var(--shadow); max-width: 100%; margin-bottom: 4px; }
 .agent-ui .speech::before, .agent-ui .speech::after { content: ''; position: absolute; left: 50%; border-style: solid; border-color: transparent; border-bottom: 0; }
 .agent-ui .speech::before { bottom: -15px; margin-left: -12px; border-width: 13px 12px 0; border-top-color: var(--ink); }
@@ -149,6 +152,29 @@ body.playing #hud { opacity: 1; }
   .tools button span { display: none; }
   .brand .news-status { display: none; }
   .log { top: 72px; bottom: 140px; }
+  /* a phone: one row of icon buttons, a compact title, notes and chips that fit the screen */
+  .hud-top { gap: 6px; }
+  .brand { padding: 6px 10px; }
+  .brand b { font-size: 15px; }
+  .tools { flex-wrap: nowrap; gap: 4px; }
+  .tools button { height: 40px; width: 40px; padding: 0; justify-content: center; }
+  .demo-hint { top: auto; bottom: calc(var(--bar-h) + 150px); left: var(--gutter); right: var(--gutter); max-width: none; font-size: 12px; }
+  .chips button { max-width: calc(100vw - 2 * var(--gutter) - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 380px) { .brand .clock { display: none; } }
+/* a phone on its side: the same one-row toolbar, no suggestion chips, the note out of the way */
+@media (max-height: 480px) {
+  .tools button span, .brand .news-status { display: none; }
+  .tools { flex-wrap: nowrap; gap: 4px; }
+  .tools button { height: 38px; width: 38px; padding: 0; justify-content: center; }
+  .brand { padding: 5px 10px; } .brand b { font-size: 15px; }
+  .chips { display: none; }
+  .demo-hint { top: auto; bottom: calc(var(--bar-h) + 96px); font-size: 12px; padding: 6px 10px; }
+}
+/* fingers need bigger targets than the feed's little buttons */
+@media (pointer: coarse) {
+  .post footer a, .post footer button { min-height: 30px; min-width: 30px; display: inline-flex; align-items: center; justify-content: center; }
+  .feed-rail > header button, .demo-hint button[data-dismiss], .log header button { min-width: 36px; min-height: 36px; }
 }
 
 /* --- social feed bar (a news ticker along the bottom) ------------------------------------ */
@@ -202,7 +228,9 @@ body.feed-open #hud .chat { bottom: calc(var(--bar-h) + 24px); }
 body.feed-open #hud .log { bottom: calc(var(--bar-h) + 130px); }
 body.feed-open:has(.feed-rail.collapsed) #hud .chat { bottom: 62px; }
 body.feed-open:has(.feed-rail.collapsed) #hud .log { bottom: 170px; }
-@media (max-width: 640px) { :root { --bar-h: 120px; } .feed-rail > header { width: 64px; } .post { width: 240px; } }
+@media (max-width: 640px) { :root { --bar-h: 112px; } .feed-rail > header { width: 40px; padding: 8px 6px; align-items: center; } .feed-rail > header b { font-size: 0; } .feed-rail > header b::first-letter { font-size: 16px; } .feed-rail > header .status { display: none; } .post { width: 240px; } }
+/* a phone on its side: little height to spare, so the feed is a slim strip */
+@media (max-height: 480px) { :root { --bar-h: 100px; } .post { padding-top: 6px; } .post > header { display: none; } .post .pic { display: none; } .post .body p { -webkit-line-clamp: 2; } .feed-rail > header { width: 40px; padding: 8px 6px; align-items: center; } .feed-rail > header b { font-size: 0; } .feed-rail > header b::first-letter { font-size: 16px; } .feed-rail > header .status { display: none; } }
 
 .add-social input, .add-social select { min-width: 0; }
 .panel label.code textarea { font: 600 12.5px/1.45 ui-monospace, 'SF Mono', Menlo, monospace; tab-size: 2; min-height: 170px; }

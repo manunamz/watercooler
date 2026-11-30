@@ -29,11 +29,18 @@ export class Bubbles {
   articles: () => Article[];
   onStory?: (id: string) => void;
   onTag?: (c: Character, stack: boolean) => void;
+  /**
+   * A speech bubble the player is reading: the mouse is over it (or, on a touch screen, it was
+   * tapped). While one is held no bubble fades and the conversation waits (see Director.update).
+   */
+  held: Character | null = null;
 
   constructor(ctx: Ctx, root: HTMLElement, settings: () => Settings) {
     this.ctx = ctx; this.root = root; this.settings = settings;
     this.items = new Map();
     this.articles = () => [];
+    // a tap anywhere else lets go of a bubble held on a touch screen
+    window.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse' && this.held) this.release(this.held); });
     // a news mention in a bubble opens that story in the paper
     root.addEventListener('click', (e) => {
       const a = (e.target as Element).closest<HTMLElement>('a.mention');
@@ -59,8 +66,33 @@ export class Bubbles {
       if (lens) el.querySelector('.name')!.insertAdjacentHTML('afterend', `<span class="lens-badge" title="${lens.name}">${lens.icon}</span>`);
       el.style.setProperty('--bean', c.look.color);
       el.querySelector<HTMLElement>('.tag')!.addEventListener('click', (e) => this.onTag?.(c, e.shiftKey));
+      const speech = el.querySelector<HTMLElement>('.speech')!;
+      speech.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') this.hold(c); });
+      speech.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') this.release(c); });
+      // no hover on a touch screen: a tap holds the bubble, another tap (anywhere) lets it go
+      speech.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse' && !(e.target as Element).closest('a')) { if (this.held === c) this.release(c); else this.hold(c); e.stopPropagation(); } });
       this.root.appendChild(el);
       this.items.set(c, { el, thought: el.querySelector<HTMLElement>('.thought')!, speech: el.querySelector<HTMLElement>('.speech')!, emo: el.querySelector<HTMLElement>('.emo')!, fadeAt: 0, thoughtFade: 0, pos: { x: -999, y: -999 } });
+    }
+  }
+
+  hold(c: Character) {
+    if (this.held && this.held !== c) this.release(this.held);
+    const it = this.items.get(c);
+    if (!it?.speech.classList.contains('on')) return;
+    this.held = c;
+    it.speech.classList.add('held');
+    it.speech.classList.remove('fading');
+  }
+
+  release(c: Character) {
+    if (this.held !== c) return;
+    this.held = null;
+    const now = performance.now();
+    // whatever was waiting to fade gets a moment more now that it can be read
+    for (const it of this.items.values()) {
+      it.speech.classList.remove('held');
+      if (it.fadeAt) it.fadeAt = Math.max(it.fadeAt, now + 2500);
     }
   }
 
@@ -112,7 +144,10 @@ export class Bubbles {
     const placed: { x: number; y: number; w: number }[] = [];
     const playing = this.ctx.mode() === 'play';
     this.root.classList.toggle('hidden', !playing);
+    // bubbles stay below the toolbar (which wraps taller on a phone)
+    const top = (document.querySelector('.hud-top')?.getBoundingClientRect().bottom ?? 0) + 10;
     for (const [c, it] of this.items) {
+      if (this.held && it.fadeAt) it.fadeAt = Math.max(it.fadeAt, now + 1000); // nothing fades while one is held
       if (it.fadeAt && now > it.fadeAt) { it.speech.classList.add('fading'); if (now > it.fadeAt + 600) { it.speech.classList.remove('on', 'fading'); it.fadeAt = 0; } }
       if (it.thoughtFade && now > it.thoughtFade) { it.thought.classList.remove('on'); it.thoughtFade = 0; }
       if (!this.settings().showEmotions) it.emo.classList.remove('on');
@@ -122,7 +157,7 @@ export class Bubbles {
       it.el.style.opacity = '';
       const w = it.el.offsetWidth || 200;
       const x = Math.max(12 + w / 2, Math.min(W - 12 - w / 2, p.x));
-      let y = Math.max(it.el.offsetHeight + 12, Math.min(H - 150, p.y));
+      let y = Math.max(it.el.offsetHeight + top, Math.min(H - 150, p.y));
       // nudge up past bubbles already placed this frame
       for (const q of placed) if (Math.abs(q.x - x) < (q.w + w) / 2 - 10 && Math.abs(q.y - y) < 40) y = q.y - 42;
       placed.push({ x, y, w });
