@@ -1,0 +1,74 @@
+// What a coworker is asked: who they are, where they're standing, the day's headlines, the
+// conversation so far and whose turn it is, in the FEEL / THINK / SAY format, and how a reply is read.
+
+import { EMOTION_NAMES, normalizeEmotion } from '../../../shared/emotions';
+import type { Character } from '../coworkers/character';
+import type { Director } from './director';
+import type { Reply, Turn } from './turn';
+
+export const FORMAT = `Respond in exactly this format and nothing else:
+FEEL: <one word from: ${EMOTION_NAMES.join(', ')}> <intensity from 0.1 to 1.0>
+THINK: <a private thought you would NOT say out loud: candid, specific, first person, under 20 words>
+SAY: <what you actually say out loud: 1 to 3 short sentences of casual spoken English>`;
+
+export function parseReply(raw: string): Reply {
+  const text = raw.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').replace(/^\s*```\w*\s*/, '');
+  const out: Reply = { feel: null, intensity: 0.6, think: '', say: '', sawMarkers: false };
+  const fm = text.match(/FEEL\s*:\s*\**\s*([A-Za-z]+)[^\S\n]*([0-9.]+)?[^\n]*\n/i);
+  if (fm) { out.feel = normalizeEmotion(fm[1]); out.intensity = Math.max(0.1, Math.min(1, parseFloat(fm[2]) || 0.6)); out.sawMarkers = true; }
+  const tm = text.match(/THINK\s*:\s*([\s\S]*?)(?=\n\s*\**SAY\s*:|$)/i);
+  if (tm) { out.think = tm[1].replace(/\*+/g, '').trim(); out.sawMarkers = true; }
+  const sm = text.match(/SAY\s*:\s*([\s\S]*)$/i);
+  if (sm) { out.say = sm[1]; out.sawMarkers = true; }
+  if (!out.sawMarkers && text.length > 140) out.say = text; // model ignored the format: just speak it
+  out.say = out.say.replace(/\*+/g, '').replace(/^\s*["“]|["”]\s*$/g, '').replace(/^\s*[A-Z][a-z]+:\s+/, '').replace(/\s+/g, ' ').replace(/^\s+/, '');
+  return out;
+}
+
+export function headlines(d: Director, agent: Character) {
+  if (!d.edition) return 'You haven’t looked at the news yet today.';
+  const lines = d.edition.articles.slice(0, 12).map((a, i) => {
+    const cur = d.topic && a.id === d.topic.id;
+    const sum = (a.summary || '').slice(0, cur ? 600 : 160);
+    return `${i + 1}. ${a.title} (${a.source}${a.coverage?.length > 1 ? `, also covered by ${a.coverage.length - 1} other outlets` : ''})${sum ? `: ${sum}` : ''}${cur ? '   <-- the story on the table right now' : ''}`;
+  });
+  let out = `Today's headlines, which you skimmed this morning (${new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}):\n${lines.join('\n')}`;
+  const social = (d.social || []).slice(0, 8);
+  if (social.length) {
+    const cur = d.topic?.post ? d.topic : null;
+    out += `\n\nPosts going around on social media that you may have scrolled past:\n${social.map((t) => `- ${t.source}: "${t.title}"${cur && t.id === cur.id ? '   <-- the post on the table right now' : ''}`).join('\n')}`;
+  }
+  return out;
+}
+
+export function buildPrompt(d: Director, turn: Turn) {
+  const a = turn.agent, s = d.s;
+  const others = d.agents.filter((x) => x !== a).map((x) => `${x.spec.name} (${x.spec.role || 'coworker'})`);
+  const player = s.playerName || 'You';
+  const system = [
+    `You are ${a.spec.name}, ${a.spec.role ? `${a.spec.role}. ` : ''}${a.spec.bio}${a.spec.beat ? ` You follow ${a.spec.beat} news more closely than most and tend to steer toward it.` : ''}`,
+    `You're standing around the office water cooler making small talk about today's news with ${others.length ? `${others.join(', ')} and ` : ''}${player}, a coworker.`,
+    d.ctx.rooms.current?.flavor || '',
+    'Talk like a real person at work: short, casual, specific, a bit of personality. Have genuine opinions that fit your character, and feel free to disagree, tease, ask questions, or change your mind. Be a decent coworker. Only claim facts that are in the headlines or that are common knowledge; if you don’t know details, say so like a person would. No emojis, no markdown, no stage directions, never mention being an AI.',
+    headlines(d, a),
+    FORMAT,
+  ].filter(Boolean).join('\n\n');
+
+  const recent = d.history.slice(-14).map((h) => `${h.name}: ${h.text}`).join('\n');
+  const prev = d.history[d.history.length - 1];
+  let ask: string;
+  const topic = turn.topic || d.topic;
+  const groupLabel = (group: Character[] | 'all', me: Character) => group === 'all' ? 'everyone' : `you and ${group.filter((g) => g !== me).map((g) => g.spec.name).join(' and ')}`;
+  // a story from the paper, or a post someone saw scrolling
+  const about = topic?.post ? `this post you saw on your phone, by ${topic.source}: "${topic.post.text.slice(0, 400)}"` : `this story: "${topic?.title}"`;
+  switch (turn.kind) {
+    case 'open': ask = `You just walked up to the water cooler. Greet ${player} casually and bring up ${about}. Say what you heard and what you make of it.`; break;
+    case 'newtopic': ask = topic?.post ? `There's been a lull. Bring up ${about}. Mention it naturally, like you were scrolling this morning, and say what you make of it.` : `There's been a lull. Bring up a different story from today's headlines, naturally, like you saw it this morning: "${topic?.title}".`; break;
+    case 'followup': ask = `Jump in after ${prev?.name || 'them'}: react to what was just said. Agree, push back, add something, or crack a joke. Don't repeat points already made.`; break;
+    case 'event': ask = `Something weird just happened: ${turn.label} appeared in the water cooler jug for a few seconds and then vanished. React in one short line, in character.`; break;
+    case 'answer': ask = `${player} asked ${groupLabel(turn.group!, a)}, and ${prev?.name || 'someone'} just answered. Now give ${player} your own answer: you can build on or disagree with what's been said, but don't repeat it.`; break;
+    default: ask = `${prev?.name || player} just spoke. Respond, mostly to ${player}, in character.${turn.group ? ` ${player} was asking ${groupLabel(turn.group, a)}, so others will answer too; just give yours.` : ''}`;
+  }
+  const prompt = `${recent ? `The conversation so far:\n${recent}\n\n` : 'Nobody has said anything yet.\n\n'}It's your turn, ${a.spec.name}. ${ask}\n\n${FORMAT}`;
+  return { system, prompt };
+}

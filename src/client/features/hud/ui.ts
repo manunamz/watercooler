@@ -1,7 +1,7 @@
 import { EMOTION_EMOJI } from '../../../shared/emotions';
 import { linkMentions } from '../../../shared/mentions';
 import { DEMO, demoNote } from '../../demo';
-import type { LogEntry } from '../conversation/director';
+import type { LogEntry } from '../conversation/turn';
 import type { TabId } from '../settings/panel';
 import type { Article, Settings } from '../../../shared/types';
 
