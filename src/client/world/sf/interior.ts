@@ -14,6 +14,8 @@ export const RW = 6, RZ0 = -4.2, RZ1 = 4.2, RH = 3.3; // room: x in [-RW, RW], z
 export const GLASS_Z1 = 0.6; // the left wall is glass from RZ0 up to here
 // open plan: where the back wall stops, and the partition left of the right wall (behind the bookshelf)
 const BACK_X1 = 4.6, BACK_SOLID = 0.8, PART_Z0 = 0.6, PART_Z1 = 3.8;
+// framed art: pulled forward in the depth buffer so it never shimmers against its frame from afar
+const ART = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 } as const;
 
 const INK = 0x2b2d42;
 const C = {
@@ -246,7 +248,7 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
     // past the bar the wall turns to glass over a low sage band, with a panel for the poster and prints
     const gx0 = BACK_SOLID, gx1 = BACK_X1, gw = gx1 - gx0;
     S.push(box(gw, 1.0, 0.16, C.wainscot, (gx0 + gx1) / 2, 0, RZ1 + 0.02), box(gw, 0.05, 0.22, C.trim, (gx0 + gx1) / 2, 1.0, RZ1 + 0.02));
-    S.push(box(2.25, 1.62, 0.14, C.wall, 3.35, 1.0, RZ1 + 0.02), box(2.3, 0.05, 0.2, C.trim, 3.35, 2.62, RZ1 + 0.02));
+    S.push(box(2.25, 1.62, 0.12, C.wall, 3.35, 1.0, RZ1 + 0.07), box(2.3, 0.05, 0.2, C.trim, 3.35, 2.62, RZ1 + 0.04));
     const gp = new THREE.Mesh(new THREE.PlaneGeometry(gw, RH), new THREE.MeshPhysicalMaterial({ color: 0xd6f1ff, transparent: true, opacity: 0.1, roughness: 0.02, depthWrite: false })); gp.position.set((gx0 + gx1) / 2, RH / 2, RZ1 + 0.02); group.add(gp);
     for (const x of [gx0, 2.2, gx1]) G.push(rb(0.07, RH, 0.09, 0.02, INK, x, 0, RZ1 + 0.02));
     G.push(box(gw, 0.08, 0.1, INK, (gx0 + gx1) / 2, RH - 0.3, RZ1 + 0.02));
@@ -444,13 +446,14 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
     }
     S.push(rb(0.2, 0.18, 0.14, 0.03, INK, x + 0.15, 0.74, z));
     // poster + prints
-    S.push(rb(1.04, 1.34, 0.04, 0.02, C.frame, x - 0.2, 1.08, RZ1 - 0.03));
-    const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 1.24), new THREE.MeshStandardMaterial({ map: posterTex(), roughness: 1 }));
-    poster.position.set(x - 0.2, 1.75, RZ1 - 0.06); poster.rotation.y = Math.PI; group.add(poster);
+    S.push(rb(1.04, 1.34, 0.06, 0.02, C.frame, x - 0.2, 1.08, RZ1 - 0.035));
+    // the art sits a centimeter proud of its frame, and is pulled forward in depth too, so they never fight
+    const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 1.24), new THREE.MeshStandardMaterial({ map: posterTex(), roughness: 1, ...ART }));
+    poster.position.set(x - 0.2, 1.75, RZ1 - 0.076); poster.rotation.y = Math.PI; group.add(poster);
     [[x + 0.8, 1.95, 0], [x + 0.8, 1.3, 1]].forEach(([px, py, k]) => {
-      S.push(rb(0.5, 0.6, 0.03, 0.02, k ? C.wood : 0xfff6ea, px, py - 0.3, RZ1 - 0.025));
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.5), new THREE.MeshStandardMaterial({ map: printTex(k), roughness: 1 }));
-      m.position.set(px, py, RZ1 - 0.045); m.rotation.y = Math.PI; group.add(m);
+      S.push(rb(0.5, 0.6, 0.04, 0.02, k ? C.wood : 0xfff6ea, px, py - 0.3, RZ1 - 0.02));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.5), new THREE.MeshStandardMaterial({ map: printTex(k), roughness: 1, ...ART }));
+      m.position.set(px, py, RZ1 - 0.052); m.rotation.y = Math.PI; group.add(m);
     });
   }
 
@@ -468,8 +471,8 @@ export function buildInterior(group: THREE.Group, statics: THREE.BufferGeometry[
     // gallery wall
     [[3.6, 1.95, 0.52, 0.66, 0], [2.75, 2.05, 0.42, 0.52, 2], [2.75, 1.45, 0.42, 0.36, 1], [1.95, 1.8, 0.48, 0.62, 0]].forEach(([pz, py, w, h, k], i) => {
       S.push(rb(0.03, h + 0.08, w + 0.08, 0.015, i % 2 ? C.wood : C.frame, -RW + 0.025, py - (h + 0.08) / 2, pz));
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: printTex(i === 3 ? 1 : k), roughness: 1 }));
-      m.position.set(-RW + 0.045, py, pz); m.rotation.y = Math.PI / 2; group.add(m);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: printTex(i === 3 ? 1 : k), roughness: 1, ...ART }));
+      m.position.set(-RW + 0.052, py, pz); m.rotation.y = Math.PI / 2; group.add(m);
     });
     plant(S, r, 'monstera', -5.4, 1.25, 0.95, 0, C.potAlt);
   }

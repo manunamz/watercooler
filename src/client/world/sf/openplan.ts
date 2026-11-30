@@ -13,6 +13,7 @@ import { box, canvasTexture, cyl, merged, place, rng, tint, vc } from '../util';
 import { instanced, mergeGeos, type Inst, type Rng, type Updater } from './kit';
 import type { Quality } from '../../../shared/types';
 import { RH } from './interior';
+import { buildCoffeeRush } from './coffee';
 
 // the floor plate (room space; the lounge is the corner x -6..6, z -4.2..4.2)
 export const PLATE = { x0: -6, x1: 30, z0: -4.2, z1: 26 };
@@ -66,7 +67,7 @@ function boardTex() {
 interface Seat { x: number; z: number; face: number; meeting?: boolean }
 
 /** Who's in at an hour: how full the floor is, and whether the huddle, the meeting and the sleeper are on. */
-export interface Staffing { share: number; huddle: boolean; meeting: boolean; walkers: number; overtime: number; sleeper: boolean; label: string }
+export interface Staffing { share: number; huddle: boolean; meeting: boolean; walkers: number; overtime: number; sleeper: boolean; label: string; coffee: number }
 
 /**
  * How full the floor is at `hour` (0–24): a full house nine to five, thinning either side, a couple
@@ -74,11 +75,15 @@ export interface Staffing { share: number; huddle: boolean; meeting: boolean; wa
  */
 export function staffing(hour: number): Staffing {
   const h = ((hour % 24) + 24) % 24;
-  if (h >= 9 && h < 17) return { share: 0.95, huddle: true, meeting: true, walkers: 3, overtime: 0, sleeper: false, label: 'busy' };
-  if ((h >= 8 && h < 9) || (h >= 17 && h < 18.5)) return { share: 0.5, huddle: false, meeting: h < 9, walkers: 2, overtime: 0, sleeper: false, label: 'filling up or heading home' };
-  if ((h >= 7 && h < 8) || (h >= 18.5 && h < 20.5)) return { share: 0, huddle: false, meeting: false, walkers: 1, overtime: 6, sleeper: false, label: 'quiet' };
-  if (h >= 1 && h < 5.5) return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: true, label: 'nearly empty' };
-  return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: false, label: 'nearly empty' };
+  // the morning: the floor fills from seven, and the espresso bar has a line until ten
+  if (h >= 7 && h < 8) return { share: 0.3, huddle: false, meeting: false, walkers: 1, overtime: 0, sleeper: false, label: 'arriving, coffee rush', coffee: 6 };
+  if (h >= 8 && h < 9) return { share: 0.6, huddle: false, meeting: true, walkers: 2, overtime: 0, sleeper: false, label: 'filling up, coffee rush', coffee: 10 };
+  if (h >= 9 && h < 10) return { share: 0.9, huddle: true, meeting: true, walkers: 2, overtime: 0, sleeper: false, label: 'busy, coffee rush', coffee: 6 };
+  if (h >= 10 && h < 17) return { share: 0.95, huddle: true, meeting: true, walkers: 3, overtime: 0, sleeper: false, label: 'busy', coffee: 0 };
+  if (h >= 17 && h < 18.5) return { share: 0.5, huddle: false, meeting: false, walkers: 2, overtime: 0, sleeper: false, label: 'heading home', coffee: 0 };
+  if (h >= 18.5 && h < 20.5) return { share: 0, huddle: false, meeting: false, walkers: 1, overtime: 6, sleeper: false, label: 'quiet', coffee: 0 };
+  if (h >= 1 && h < 5.5) return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: true, label: 'nearly empty', coffee: 0 };
+  return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: false, label: 'nearly empty', coffee: 0 };
 }
 
 export function buildOpenPlan(group: THREE.Group, updaters: Updater[], quality: Quality, r0: Rng, { hour = 13 }: { hour?: number } = {}) {
@@ -257,6 +262,9 @@ export function buildOpenPlan(group: THREE.Group, updaters: Updater[], quality: 
     group.add(zz);
     updaters.push((dt, t) => { const k = (t * 0.35) % 1; zz.position.y = 0.75 + k * 0.45; zz.material.opacity = Math.sin(k * Math.PI); });
   }
+  // the morning coffee rush: people from the nearest pods, going for a coffee and back to their desks
+  const taken = (s: Seat) => s.meeting || sitters.some((b) => b.x === s.x && b.z === s.z) || s === sleeper;
+  const coffee = shift.coffee ? buildCoffeeRush(group, updaters, beanGeo, order.filter((s) => !taken(s)), Math.round(shift.coffee * (low ? 0.5 : quality === 'high' ? 1.2 : 1)), r) : 0;
   const standers: { x: number; z: number; face: number; col: string; ph: number }[] = [];
   for (let i = 0; i < (shift.huddle ? 4 : 0); i++) { const a = i / 4 * Math.PI * 2 + 0.4; standers.push({ x: huddle.x + Math.cos(a) * 0.95, z: huddle.z + Math.sin(a) * 0.95, face: Math.atan2(-Math.cos(a), -Math.sin(a)), col: r.pick(BEAN_COLORS), ph: r() * 10 }); }
   // walkers: round the core, to the printer, to the kitchen and back
@@ -313,7 +321,7 @@ export function buildOpenPlan(group: THREE.Group, updaters: Updater[], quality: 
   const panelMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff2d8, emissiveIntensity: 0.9, roughness: 0.5 });
   group.add(new THREE.Mesh(mergeGeos(panels.map((g) => tint(g, 0xffffff))), panelMat));
   for (const sm of signs) sm.userData.noOutline = true;
-  return { staticMat, screenMat, panelMat, carpet, sleeperAt: sleeper ? { x: sleeper.x + 0.95, z: sleeper.z } : null, staffing: shift, headcount: sitters.length + standers.length + loops.length + (sleeper ? 1 : 0) };
+  return { staticMat, screenMat, panelMat, carpet, sleeperAt: sleeper ? { x: sleeper.x + 0.95, z: sleeper.z } : null, staffing: shift, headcount: sitters.length + standers.length + loops.length + coffee + (sleeper ? 1 : 0), coffee };
 }
 
 /** A floating "z Z z" for whoever's asleep. */

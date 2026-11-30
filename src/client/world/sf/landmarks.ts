@@ -129,8 +129,11 @@ export function ferryBuilding(base: THREE.Vector3) {
 export interface SpanSpec {
   a: THREE.Vector3; b: THREE.Vector3; towerH: number; deckY: number; color: THREE.ColorRepresentation;
   towerStyle: 'deco' | 'x'; cableR: number; suspenderEvery?: number; cars?: number;
+  /** How far the deck runs past each tower (m), how far the main cables run past it to their anchorages
+   *  (a fraction of the span), and whether to leave the deck out (when the caller lays one continuous deck). */
+  deckExt?: number; anchorExt?: number; noDeck?: boolean;
 }
-export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR, suspenderEvery = 18, cars = 0 }: SpanSpec) {
+export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR, suspenderEvery = 18, cars = 0, deckExt = 200, anchorExt = 0.38, noDeck = false }: SpanSpec) {
   const g = new THREE.Group();
   const dir = new THREE.Vector3().subVectors(b, a); const len = dir.length(); dir.normalize();
   const side = new THREE.Vector3(-dir.z, 0, dir.x);
@@ -138,19 +141,19 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
   const deckW = 27;
   const aviation = new THREE.MeshStandardMaterial({ color: 0x8a2a20, emissive: 0xff2a1a, emissiveIntensity: 0 });
   // deck
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 7, len + 400), mat);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(deckW, 7, len + 2 * deckExt), mat);
   deck.position.copy(a).addScaledVector(dir, len / 2); deck.position.y = deckY;
   deck.rotation.y = Math.atan2(dir.x, dir.z);
-  g.add(deck);
+  if (!noDeck) g.add(deck);
   const deckLamps: THREE.Vector3[] = [];
-  if (towerStyle === 'deco') {
+  if (towerStyle === 'deco' && !noDeck) {
     // a darker stiffening truss under the roadway, white-ish rails and lamp posts on top
-    const truss = new THREE.Mesh(new THREE.BoxGeometry(deckW - 2, 8, len + 400), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).offsetHSL(0, 0, -0.12), roughness: 0.7 }));
+    const truss = new THREE.Mesh(new THREE.BoxGeometry(deckW - 2, 8, len + 2 * deckExt), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).offsetHSL(0, 0, -0.12), roughness: 0.7 }));
     truss.position.copy(deck.position); truss.position.y -= 7.5; truss.rotation.copy(deck.rotation); g.add(truss);
     const rails: THREE.BufferGeometry[] = [];
     for (const sd of [-1, 1]) {
-      const rail = new THREE.BoxGeometry(1.2, 2.2, len + 400); place(rail, deck.position.x + side.x * sd * (deckW / 2 - 0.6), deckY + 4.6, deck.position.z + side.z * sd * (deckW / 2 - 0.6), 0, deck.rotation.y, 0); rails.push(tint(rail, color));
-      for (let u = -0.2; u <= 1.2; u += 0.035) {
+      const rail = new THREE.BoxGeometry(1.2, 2.2, len + 2 * deckExt); place(rail, deck.position.x + side.x * sd * (deckW / 2 - 0.6), deckY + 4.6, deck.position.z + side.z * sd * (deckW / 2 - 0.6), 0, deck.rotation.y, 0); rails.push(tint(rail, color));
+      for (let u = -deckExt / len; u <= 1 + deckExt / len; u += 0.035) {
         const px = a.x + dir.x * u * len + side.x * sd * (deckW / 2 - 0.6), pz = a.z + dir.z * u * len + side.z * sd * (deckW / 2 - 0.6);
         rails.push(cyl(0.5, 0.5, 9, 0xe0e4e8, px, deckY + 3.5, pz, 5));
         deckLamps.push(new THREE.Vector3(px, deckY + 13, pz));
@@ -174,7 +177,7 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
       leg.position.z = s * (deckW / 2 + 1);
       t.add(leg);
     }
-    if (towerStyle === 'deco') {
+    if (towerStyle === 'deco' && !noDeck) {
       // the stepped, recessed face of each leg: a darker groove up the middle and setbacks near the top
       for (const sd of [-1, 1]) {
         const groove = new THREE.Mesh(new THREE.BoxGeometry(11.2, legH * 0.9, 3), new THREE.MeshStandardMaterial({ color: new THREE.Color(color).offsetHSL(0, 0, -0.1), roughness: 0.7 }));
@@ -209,8 +212,8 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
   for (const s of [-1, 1]) {
     const pts: THREE.Vector3[] = [];
     const off = side.clone().multiplyScalar(s * (deckW / 2 + 1));
-    const ext = 0.38;
-    for (let i = -10; i <= 50; i++) {
+    const ext = anchorExt, nExt = Math.ceil(ext * 40);
+    for (let i = -nExt; i <= 40 + nExt; i++) {
       const u = i / 40; // 0..1 is main span
       const p = a.clone().addScaledVector(dir, u * len).add(off);
       let y;
@@ -225,7 +228,7 @@ export function suspensionSpan({ a, b, towerH, deckY, color, towerStyle, cableR,
           const yy = deckY + 6 + (topY - deckY - 6) * (4 * (uu - 0.5) ** 2);
           sus.push(q.x, yy, q.z, q.x, deckY + 3, q.z);
         }
-      }
+      } else if (towerStyle === 'deco' && y > deckY + 6) sus.push(p.x, y, p.z, p.x, deckY + 3, p.z); // side-span suspenders
       if (i % 2 === 0) lights.push(p.clone());
     }
     const curve = new THREE.CatmullRomCurve3(pts);

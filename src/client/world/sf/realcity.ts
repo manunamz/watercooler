@@ -4,23 +4,21 @@
 // Map data © OpenStreetMap contributors (ODbL); elevation from USGS 3DEP via AWS Terrain Tiles.
 
 import * as THREE from 'three';
-import { box, canvasTexture, lerp, merged, rng, vc } from '../util';
+import { box, canvasTexture, merged, rng, vc } from '../util';
 import { loadCityData } from './data';
-import { CITY_YAW, COMPOSE, GROUND, SEA, groundY, isWater, ll, rawElev, setGeo } from './geo';
+import { CITY_YAW, GROUND, SEA, groundY, ll, rawElev, setGeo } from './geo';
 import { buildCityFromData, buildPiers, buildStreetCars } from './city';
 import { SITES, exclusions, buildCableCars, buildChinatown, buildChurch, buildLombard, buildPier39, buildMarina, buildAlcatraz, buildPaintedLadies } from './sites';
-import { GG_RED, salesforceTower, transamerica, coitTower, ferryBuilding, suspensionSpan, sailboat, ferryBoat, containerShip, gull } from './landmarks';
+import { salesforceTower, transamerica, coitTower, ferryBuilding, sailboat, ferryBoat, containerShip, gull } from './landmarks';
+import { buildBridges } from './bridges';
+import { buildHeroTowers, heroExclusions } from './heroes';
 import { buildBlimp, buildPlane, buildFog } from './sky';
 import type { CityCtx, NightLight, Updater } from './kit';
 import type { Quality } from '../../../shared/types';
 
 /** Points of light that fade in after dark: cable lights, deck lamps. */
-type Glow = THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+export type Glow = THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
 
-// Golden Gate: its towers (main span 1280 m) and, 343 m beyond each, the anchorages
-const GG_S: [number, number] = [37.81450, -122.47740], GG_N: [number, number] = [37.82560, -122.47930];
-// Bay Bridge: the west span's deck line, from the SF approach to the Yerba Buena tunnel
-const BB_A: [number, number] = [37.78650, -122.39040], BB_B: [number, number] = [37.80810, -122.36730];
 
 /**
  * Builds the city into `parent` (turned by CITY_YAW) once the data has loaded. Resolves with the
@@ -49,8 +47,9 @@ export async function buildRealCity(updaters: Updater[], quality: Quality) {
   updaters.push((dt, t) => { waterMat.map!.offset.set(t * 0.002, t * 0.0012); });
 
   // the city itself
-  const excl = exclusions();
+  const excl = [...exclusions(), ...heroExclusions()];
   const { streets, stats } = buildCityFromData(ctx, data, excl);
+  buildHeroTowers(group, night);
   buildPiers(ctx, data);
   const cars = buildStreetCars(ctx, streets);
 
@@ -91,45 +90,8 @@ export async function buildRealCity(updaters: Updater[], quality: Quality) {
   buildPaintedLadies(ctx);
   buildCableCars(ctx);
 
-  // --- the Golden Gate, bigger than life (COMPOSE.bridge) but at its true place --------------------
-  const [sx, sz] = ll(...GG_S), [nx, nz] = ll(...GG_N);
-  const gc = new THREE.Vector3((sx + nx) / 2, SEA, (sz + nz) / 2);
-  const ggHolder = new THREE.Group();
-  ggHolder.position.copy(gc);
-  const ggYaw = Math.atan2(nx - sx, nz - sz);
-  ggHolder.rotation.y = ggYaw; // local +z runs from the south tower to the north
-  ggHolder.scale.set(COMPOSE.bridge * 0.9, COMPOSE.bridge, 1);
-  group.add(ggHolder);
-  const span = Math.hypot(nx - sx, nz - sz);
-  const gg = suspensionSpan({ a: new THREE.Vector3(0, 0, -span / 2), b: new THREE.Vector3(0, 0, span / 2), towerH: SEA + 227, deckY: SEA + 67, color: GG_RED, towerStyle: 'deco', cableR: 4 });
-  // suspensionSpan builds its piers at y = SEA; inside the holder (already at SEA) shift it down
-  gg.position.y = -SEA;
-  ggHolder.add(gg);
-  night.push(...gg.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 0.25 })), { mat: gg.userData.aviation, max: 2.2 });
-  // the approach viaducts at each end, stepping down to the shore
-  for (const s of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      const z = s * (span / 2 + 343 + 60 + i * 60), y = SEA + 67 - SEA;
-      ggHolder.add(new THREE.Mesh(box(10, y + 8, 10, 0xb8402c, 0, -8, z), vc()));
-    }
-    ggHolder.add(new THREE.Mesh(box(27, 6, 400, GG_RED, 0, 64, s * (span / 2 + 343 + 200)), vc()));
-  }
-
-  // --- the Bay Bridge's west span: two suspension spans and the center anchorage ------------------
-  const bayLights: (Glow | undefined)[] = [gg.userData.cableLights, gg.userData.deckLamps];
-  {
-    const [ax, az] = ll(...BB_A), [bx, bz] = ll(...BB_B);
-    const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
-    let t0 = 0; while (t0 < L && !isWater(ax + ux * t0, az + uz * t0)) t0 += 20;
-    let t1 = L; while (t1 > t0 && !isWater(ax + ux * t1, az + uz * t1)) t1 -= 20;
-    const P = (f: number) => new THREE.Vector3(ax + ux * lerp(t0, t1, f), 0, az + uz * lerp(t0, t1, f));
-    const deckY = SEA + 58, towerH = SEA + 160;
-    for (const [f0, f1] of [[0.12, 0.36], [0.64, 0.88]]) {
-      const b = suspensionSpan({ a: P(f0), b: P(f1), towerH, deckY, color: 0xb8bcc0, towerStyle: 'x', cableR: 2.8 });
-      group.add(b); night.push(...b.userData.night.map((mat: THREE.MeshStandardMaterial) => ({ mat, max: 0.5 }))); bayLights.push(b.userData.cableLights);
-    }
-    const anch = P(0.5); group.add(new THREE.Mesh(box(50, deckY - SEA + 20, 40, 0xc8ccd0, anch.x, SEA, anch.z), vc()));
-  }
+  // --- the bridges, connected end to end (see bridges.ts) ------------------------------------------
+  const { bayLights, center: gc } = buildBridges(group, night);
 
   // --- life: boats, ferries, a container ship, gulls, fog, the blimp and a plane ----------------------
   const boatSpots: [number, number][] = [];
