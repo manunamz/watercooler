@@ -7,6 +7,7 @@ import { BREAKING_OUTLETS, BSKY_DISCOVER, NETWORKS } from '../../../shared/socia
 import { DEMO, demoNote } from '../../demo';
 import { LOOK_OPTIONS, randomLook } from '../coworkers/look';
 import { KOKORO_VOICES } from '../speech/speech';
+import { everyoneInput, everyonePicker } from './everyone';
 import { personalityClick, personalityEditor, personalityInput, presetPersonality } from './personality';
 import { ROOMS } from '../../core/rooms';
 import type { SettingsChange } from '../../core/context';
@@ -164,7 +165,7 @@ export class SettingsPanel {
       <p class="lead">Who’s at the cooler. Each coworker can run on a different model and can talk in text or out loud.</p>
       <div class="row"><label>How many</label>
         <div class="stepper"><button data-act="agents-" ${s.agents.length <= 1 ? 'disabled' : ''}>−</button><b>${s.agents.length}</b><button data-act="agents+" ${s.agents.length >= 6 ? 'disabled' : ''}>+</button></div>
-        <button class="ghost" data-act="all-provider">Use one model for everyone…</button>
+        <label class="inline">Everyone on${everyonePicker(this.s, this.models)}</label>
       </div>
       ${s.agents.map((a, i) => `
         <section class="card agent">
@@ -442,13 +443,6 @@ export class SettingsPanel {
       case 'remove': s.agents.splice(ai, 1); this.commit('agents'); this.render(); break;
       case 'reroll': s.agents[ai].lookSeed = Math.floor(Math.random() * 1e9); s.agents[ai].look = {}; this.commit('agents'); this.render(); break;
       case 'preview': this.onChange('preview', s.agents[ai]); break;
-      case 'all-provider': {
-        const p = s.providers.find((x) => x.type !== 'mock') || s.providers[0];
-        const choice = prompt(`Model provider for everyone:\n${s.providers.map((x, i) => `${i + 1}. ${x.name}`).join('\n')}`, String(s.providers.indexOf(p) + 1));
-        const chosen = s.providers[(Number(choice) || 0) - 1];
-        if (chosen) { for (const a of s.agents) { a.providerId = chosen.id; a.model = ''; } this.commit('agents-soft'); this.render(); }
-        break;
-      }
       case 'social-kind': this.newSocial = t.dataset.v as Network; this.render(); break;
       case 'add-social': this.addSocial(); break;
       case 'apply-ranker': {
@@ -532,6 +526,7 @@ export class SettingsPanel {
   input(e: Event, isChange = false) {
     // an input, select or textarea: all have a value, and the checkboxes and file pickers are inputs
     const t = e.target as HTMLInputElement, s = this.s;
+    if (everyoneInput(s, t, isChange, () => { this.commit('agents-soft'); this.render(); })) return;
     if (personalityInput(s.agents, t, isChange)) { if (isChange || t.dataset.trait) this.commit('agents-soft'); if (t.dataset.mbti !== undefined && isChange) this.render(); return; }
     if (t.tagName === 'SELECT' && t.value === '__other') {
       this.typing.add(t.dataset.a !== undefined ? `a${t.dataset.a}` : `p${t.dataset.p}`);
