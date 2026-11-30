@@ -21,7 +21,7 @@ export type Mode = 'title' | 'play';
  */
 export type SettingsChange =
   | 'close' | 'agents' | 'agents-names' | 'agents-soft' | 'providers' | 'news' | 'social' | 'skin'
-  | 'sfPhase' | 'quality' | 'audio' | 'playerMode' | 'ttsEngine' | 'sttEngine' | 'player' | 'display'
+  | 'sfPhase' | 'pet' | 'quality' | 'audio' | 'playerMode' | 'ttsEngine' | 'sttEngine' | 'player' | 'display'
   | 'refresh-news' | 'preview' | 'reset';
 
 export type Changes = { [K in SettingsChange]: AgentSpec | undefined };

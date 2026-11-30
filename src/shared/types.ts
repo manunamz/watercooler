@@ -231,6 +231,9 @@ export interface AudioSettings {
 export type SkinId = 'office' | 'sf' | 'fine';
 export type Quality = 'low' | 'medium' | 'high';
 /** The SF skin's time of day: your clock's, or one picked. */
+/** The office pet asleep in the SF nook. */
+export type Pet = 'corgi' | 'cat';
+
 export type SfPhase = 'live' | 'dawn' | 'day' | 'golden' | 'dusk' | 'night';
 
 /** Everything in Settings, as saved under `watercooler.settings.v1`. */
@@ -247,6 +250,8 @@ export interface Settings {
   babble: boolean;
   skin: SkinId;
   sfPhase: SfPhase;
+  /** The SF nook's pet. */
+  pet: Pet;
   quality: Quality;
   showThoughts: boolean;
   showEmotions: boolean;

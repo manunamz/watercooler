@@ -4,7 +4,7 @@
  * tells everyone on `ctx.events` ('room') so the cooler and the coworkers are built again inside it.
  */
 import * as THREE from 'three';
-import type { Quality, SfPhase, SkinId } from '../../shared/types';
+import type { Pet, Quality, SfPhase, SkinId } from '../../shared/types';
 import type { CupKind } from '../features/coworkers/character';
 import type { Ambience } from '../sound/audio';
 import { buildOffice } from '../world/office/room';
@@ -34,6 +34,8 @@ export interface Room {
   /** A line for the coworkers' prompt about where they are. */
   flavor: string;
   update(dt: number, t: number, camera?: THREE.Camera): void;
+  /** Rooms with a pet show this one (instantly, no rebuild). */
+  setPet?(pet: Pet): void;
 }
 
 /** A room on the list: what the title screen and Settings call it, and how it's built. */
@@ -65,6 +67,7 @@ export class Rooms {
     this.id = id;
     const room = (ROOMS.find((r) => r.id === id) ?? ROOMS[0]).build({ quality: this.stage.quality, sfPhase });
     this.current = room;
+    room.setPet?.(this.ctx.settings.pet || 'corgi');
     toonify(room.group);
     scene.add(room.group);
     scene.fog = room.fog;
@@ -88,6 +91,7 @@ export function installRooms(ctx: Ctx, stage: Stage): Rooms {
   const skin = () => { reenter(); document.body.dataset.skin = s.skin; };
   ctx.changes.on('skin', skin);
   ctx.changes.on('sfPhase', skin);
+  ctx.changes.on('pet', () => rooms.current?.setPet?.(s.pet));
   ctx.changes.on('quality', () => { stage.setQuality(s.quality); reenter(); });
   return rooms;
 }

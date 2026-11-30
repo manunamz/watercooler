@@ -14,7 +14,7 @@ import { CITY_YAW } from './geo';
 import { clamp, disposeTree, merged, rng, skyDome, vc } from '../util';
 import { toonify } from '../toon';
 import type { Updater } from './kit';
-import type { Quality, SfPhase } from '../../../shared/types';
+import type { Pet, Quality, SfPhase } from '../../../shared/types';
 import type { Room } from '../../core/rooms';
 
 export { CITY_YAW };
@@ -56,6 +56,7 @@ export function buildSF({ quality = 'high', phase = 'live' }: { quality?: Qualit
   const phaseId = phase === 'live' ? phaseForHour(new Date().getHours() + new Date().getMinutes() / 60) : phase;
   const P = PHASES[phaseId] || PHASES.golden;
 
+  let pet: Pet = 'corgi';
   const room = buildInterior(group, statics, glossies, updaters, r, { quality, openPlan: true });
   // the rest of the floor: open-plan desks and the people working at them
   // the floor fills and empties with the clock (a fixed time of day stands for a typical hour of it)
@@ -157,7 +158,9 @@ export function buildSF({ quality = 'high', phase = 'live' }: { quality?: Qualit
     far: 30000,
     phase: phaseId,
     crowd: { hour, ...office.staffing, headcount: office.headcount, sleeperAt: office.sleeperAt },
-    flavor: `You're in the cozy lounge corner of a big open-plan office floor about forty floors up in San Francisco, ${office.coffee ? `with the floor filling up behind you and a line of coworkers getting their morning coffee at the espresso bar` : office.staffing.share > 0.6 ? 'with dozens of other coworkers busy at their desk pods behind you' : office.staffing.share > 0 ? 'with people drifting in or heading home from the desk pods behind you' : office.staffing.sleeper ? 'with the desk pods behind you dark and empty except a couple of people working late, and one who has given up and is asleep on a cot by their desk' : 'with the desk pods behind you nearly empty, just a couple of people working late'}, and floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, the office cat asleep in its bed, cucumber water in the cooler.`,
+    // (a getter: the pet can change while the room's up)
+    get flavor() { return `You're in the cozy lounge corner of a big open-plan office floor about forty floors up in San Francisco, ${office.coffee ? `with the floor filling up behind you and a line of coworkers getting their morning coffee at the espresso bar` : office.staffing.share > 0.6 ? 'with dozens of other coworkers busy at their desk pods behind you' : office.staffing.share > 0 ? 'with people drifting in or heading home from the desk pods behind you' : office.staffing.sleeper ? 'with the desk pods behind you dark and empty except a couple of people working late, and one who has given up and is asleep on a cot by their desk' : 'with the desk pods behind you nearly empty, just a couple of people working late'}, and floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, ${pet === 'cat' ? 'the office cat asleep in its bed' : 'a corgi asleep in its bed'}, cucumber water in the cooler.`; },
+    setPet(p: Pet) { pet = p; room.setPet(p); },
     update(dt: number, t: number) { for (const u of updaters) u(dt, t); },
   };
 }

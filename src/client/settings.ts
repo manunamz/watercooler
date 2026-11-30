@@ -37,6 +37,7 @@ export function defaults(): Settings {
     babble: true,              // soft voice blips for agents who use text
     skin: 'office',
     sfPhase: 'live',
+    pet: 'corgi',
     quality: 'high',
     showThoughts: true,
     showEmotions: true,
