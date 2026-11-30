@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { canvasTexture, rng, tint, vc } from '../../util.js';
 import { COMPOSE, GROUND, SEA, demGrid, groundY, inView, isWater, rawElev, surfaceY, toWorld } from './geo.js';
 import { instanced, mergeGeos } from './kit.js';
+import { buildDressedBuildings } from './dress.js';
 
 // facade paints for the taller buildings (wall, glass, window share of a bay and a storey)
 export const PAINTS = [
@@ -125,9 +126,10 @@ export function buildCityFromData(ctx, data, excl) {
   const low = quality === 'low', high = quality === 'high';
   const stats = {};
   const ground = buildGround(ctx, data, low, high);
-  const b = buildBuildings(ctx, data, excl, low, high);
-  const t = buildTrees(ctx, data, low, high);
   const streets = streetPolylines(data);
+  // every footprint dressed for its neighborhood (see dress.js)
+  const b = buildDressedBuildings(ctx, data, excl, streets, { isExcluded });
+  const t = buildTrees(ctx, data, low, high);
   stats.buildings = b; stats.trees = t;
   void group; void night; void ground;
   return { streets, stats };
@@ -156,7 +158,7 @@ function buildGround(ctx, data, low, high) {
   const { group, night } = ctx;
   const G = demGrid();
   const X0 = G.x0, X1 = G.x0 + (G.w - 1) * G.step, Z0 = G.z0, Z1 = G.z0 + (G.h - 1) * G.step;
-  const fine = low ? 90 : high ? 30 : 45, coarse = low ? 300 : 150;
+  const fine = low ? 90 : high ? 30 : 55, coarse = low ? 300 : 170;
   const xs = axis(X0, X1, NEAR.x0, NEAR.x1, fine, coarse), zs = axis(Z0, Z1, NEAR.z0, NEAR.z1, fine, coarse);
 
   // where the city is: a coarse grid of building footprint presence, so open land gets natural colors
@@ -456,7 +458,7 @@ function buildTrees(ctx, data, low, high) {
   const { group } = ctx;
   const r = rng(808);
   const pts = [];
-  const cap = low ? 2500 : high ? 12000 : 5500;
+  const cap = low ? 1800 : high ? 9000 : 3600;
   for (let i = 0; i < data.tV.length / 2; i++) {
     const x = data.tV[i * 2], z = data.tV[i * 2 + 1];
     if (Math.hypot(x, z) < 5500 && inView(x, z)) pts.push([x, z, 0.7]);
