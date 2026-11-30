@@ -137,7 +137,7 @@ export interface Edition {
   errors?: string[];
 }
 
-export type Network = 'bluesky' | 'mastodon' | 'rss';
+export type Network = 'bluesky' | 'mastodon' | 'x' | 'rss';
 
 /** A post on the social feed rail, the same shape whatever network it's from. */
 export interface Post {
@@ -171,6 +171,10 @@ export interface SocialSource {
   instance?: string;
   token?: string;
   tag?: string;
+  /** X: your own API bearer token, and an account's handle, a list's id or a search (by `mode`). */
+  bearer?: string;
+  listId?: string;
+  query?: string;
   /** A feed read as posts. */
   url?: string;
 }

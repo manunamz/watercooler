@@ -11,6 +11,7 @@ import type { Article, Network, Post, SocialFeed, SocialSettings, SocialSource }
 export const NETWORKS: Record<Network, { name: string; icon: string }> = {
   bluesky: { name: 'Bluesky', icon: '🦋' },
   mastodon: { name: 'Mastodon', icon: '🐘' },
+  x: { name: 'X', icon: '𝕏' },
   rss: { name: 'Feed', icon: '📡' },
 };
 
@@ -160,7 +161,73 @@ async function rss(http: Http, src: SocialSource): Promise<Post[]> {
   }));
 }
 
-const FETCHERS: Record<Network, (http: Http, src: SocialSource) => Promise<Post[]>> = { bluesky, mastodon, rss };
+// --- X ---------------------------------------------------------------------------------------------
+// Read through X's official v2 API with a bearer token you bring (developer.x.com). Reading needs a
+// paid API plan, so it's never a default; its rate limits are tight, so refresh it sparingly.
+
+export const X_API = 'https://api.x.com/2';
+const X_FIELDS = 'tweet.fields=created_at,public_metrics,attachments,referenced_tweets&expansions=author_id,attachments.media_keys&user.fields=name,username,profile_image_url&media.fields=preview_image_url,url,type';
+
+interface XUser { id: string; name: string; username: string; profile_image_url?: string }
+interface XMedia { media_key: string; type: string; url?: string; preview_image_url?: string }
+interface XTweet {
+  id: string; text: string; author_id?: string; created_at?: string;
+  public_metrics?: { like_count?: number; retweet_count?: number; reply_count?: number };
+  attachments?: { media_keys?: string[] };
+}
+interface XPage { data?: XTweet[]; includes?: { users?: XUser[]; media?: XMedia[] }; errors?: { detail?: string; title?: string }[]; detail?: string; title?: string }
+
+/** Ids of the handles looked up already: the lookup costs a call against a small rate limit. */
+const xUserIds = new Map<string, string>();
+
+async function xGet(http: Http, src: SocialSource, path: string): Promise<XPage> {
+  if (!src.bearer) throw new Error('needs your X API bearer token');
+  const r = await http.call(`${X_API}${path}`, { method: 'GET', headers: { authorization: `Bearer ${src.bearer}` } });
+  let j: XPage = {};
+  try { j = await r.json() as XPage; } catch { /* keep the status */ }
+  if (!r.ok) {
+    const why = j.detail || j.title || j.errors?.[0]?.detail || '';
+    throw new Error(r.status === 401 ? 'X said the token is invalid' : r.status === 403 ? `X refused (reading posts needs a paid API plan)${why ? `: ${why}` : ''}` : r.status === 429 ? 'X rate limit hit; try a longer refresh' : `${r.status}${why ? ` ${why}` : ''}`);
+  }
+  return j;
+}
+
+export function xPosts(page: XPage): Post[] {
+  const users = new Map((page.includes?.users || []).map((u) => [u.id, u]));
+  const media = new Map((page.includes?.media || []).map((m) => [m.media_key, m]));
+  return (page.data || []).map((t) => {
+    const u = users.get(t.author_id || '') || { id: '', name: 'X user', username: 'i' };
+    const m = (t.attachments?.media_keys || []).map((k) => media.get(k)).find(Boolean);
+    return {
+      id: `x:${t.id}`,
+      network: 'x' as const,
+      author: { name: u.name, handle: `@${u.username}`, avatar: u.profile_image_url || '' },
+      text: t.text.replace(/\s*https:\/\/t\.co\/\w+$/, ''),
+      url: `https://x.com/${u.username}/status/${t.id}`,
+      link: '',
+      image: m ? (m.url || m.preview_image_url || '') : '',
+      createdAt: Date.parse(t.created_at || '') || 0,
+      likes: t.public_metrics?.like_count || 0, reposts: t.public_metrics?.retweet_count || 0, replies: t.public_metrics?.reply_count || 0,
+    };
+  });
+}
+
+async function x(http: Http, src: SocialSource): Promise<Post[]> {
+  if (src.mode === 'list') return xPosts(await xGet(http, src, `/lists/${encodeURIComponent(src.listId || '')}/tweets?max_results=40&${X_FIELDS}`));
+  if (src.mode === 'search') return xPosts(await xGet(http, src, `/tweets/search/recent?query=${encodeURIComponent(`${src.query || 'news'} -is:retweet -is:reply lang:en`)}&max_results=40&${X_FIELDS}`));
+  const handle = (src.actor || '').replace(/^@/, '').toLowerCase();
+  if (!handle) throw new Error('which account? add a handle');
+  let id = xUserIds.get(handle);
+  if (!id) {
+    const u = await xGet(http, src, `/users/by/username/${encodeURIComponent(handle)}`) as unknown as { data?: { id: string } };
+    if (!u.data?.id) throw new Error(`no X account @${handle}`);
+    id = u.data.id;
+    xUserIds.set(handle, id);
+  }
+  return xPosts(await xGet(http, src, `/users/${id}/tweets?max_results=40&exclude=replies,retweets&${X_FIELDS}`));
+}
+
+const FETCHERS: Record<Network, (http: Http, src: SocialSource) => Promise<Post[]>> = { bluesky, mastodon, x, rss };
 
 /**
  * Posts from every enabled source, newest first, de-duplicated; errors come back by source name.

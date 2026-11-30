@@ -195,7 +195,9 @@ export class SettingsPanel {
     const so = this.s.social;
     const kind = this.newSocial || 'bluesky';
     const desc = (x: SocialSource) => x.type === 'bluesky' ? (x.mode === 'timeline' ? `your timeline (${x.handle})` : x.mode === 'author' ? `posts by ${x.actor}` : x.feed === BSKY_DISCOVER ? 'Discover feed' : 'custom feed')
-      : x.type === 'mastodon' ? `${x.mode === 'home' ? 'your home timeline' : x.mode === 'tag' ? `#${x.tag}` : x.mode === 'local' ? 'local timeline' : 'trending'} on ${x.instance}` : x.url;
+      : x.type === 'mastodon' ? `${x.mode === 'home' ? 'your home timeline' : x.mode === 'tag' ? `#${x.tag}` : x.mode === 'local' ? 'local timeline' : 'trending'} on ${x.instance}`
+      : x.type === 'x' ? (x.mode === 'list' ? `list ${x.listId}` : x.mode === 'search' ? `search: ${x.query}` : `posts by @${(x.actor || '').replace(/^@/, '')}`) + ' (your API token)'
+      : x.url;
     const fields: Record<Network, string> = {
       bluesky: `<select data-ns="mode"><option value="feed">Discover (no login)</option><option value="author">One account's posts</option><option value="timeline">My timeline (app password)</option></select>
         <input data-ns="actor" placeholder="handle, e.g. nytimes.com (for one account)" spellcheck="false">
@@ -205,12 +207,18 @@ export class SettingsPanel {
         <select data-ns="mode"><option value="trends">Trending (no login)</option><option value="tag">A hashtag</option><option value="local">Local timeline</option><option value="home">My home timeline (token)</option></select>
         <input data-ns="tag" placeholder="hashtag, e.g. news" spellcheck="false">
         <input data-ns="token" type="password" placeholder="access token (Preferences → Development)" autocomplete="off">`,
+      x: `<select data-ns="mode"><option value="account">One account's posts</option><option value="list">A list</option><option value="search">A search</option></select>
+        <input data-ns="actor" placeholder="handle, e.g. nasa (for one account)" spellcheck="false">
+        <input data-ns="listId" placeholder="list id (the number in the list's URL)" spellcheck="false">
+        <input data-ns="query" placeholder="search, e.g. #news or a topic" spellcheck="false">
+        <input data-ns="bearer" type="password" placeholder="your X API bearer token" autocomplete="off">
+        <span class="muted small" style="flex-basis:100%">Reading posts needs a paid X API plan: get a bearer token at <a href="https://developer.x.com" target="_blank" rel="noopener noreferrer">developer.x.com</a>. X's rate limits are tight, so set the refresh to 30 minutes or more. Already use an RSS bridge for X? Paste its feed URL as an RSS / Atom feed instead.</span>`,
       rss: `<input class="grow" data-ns="url" placeholder="any RSS / Atom feed URL: a YouTube channel, a blog…" spellcheck="false">`,
     };
     return `
       <section class="card">
         <h4>Social feed</h4>
-        <p class="muted small">Posts scroll down the right side (📱, or F). Coworkers sometimes bring them up, and so can you. X, Facebook and Instagram have no API for reading your feed (X's is paid), so they aren't here.</p>
+        <p class="muted small">Posts scroll along the bottom (📱, or F). Coworkers sometimes bring them up, and so can you. X works with your own API token (reading needs a paid X plan); Facebook and Instagram have no API for reading your feed, so they aren't here.</p>
         <div class="row"><label class="check"><input type="checkbox" data-social-show ${so.show !== false ? 'checked' : ''}> Show the feed</label>
           <label class="inline">Refresh every<input type="number" min="2" max="240" data-social-num="refreshMins" value="${so.refreshMins || 10}"> min</label></div>
         <ul class="sources">${(so.sources || []).map((x, i) => `
@@ -237,6 +245,15 @@ export class SettingsPanel {
       const mode = v('mode'), instance = v('instance') || 'mastodon.social';
       if (mode === 'home' && !v('token')) return this.toast?.('Your home timeline needs an access token.');
       src = { id, type: 'mastodon', mode, instance, tag: v('tag').replace(/^#/, '') || 'news', token: v('token'), name: mode === 'home' ? `My ${instance}` : mode === 'tag' ? `#${v('tag').replace(/^#/, '') || 'news'}` : `${mode === 'local' ? 'Local' : 'Trending'} on ${instance}` };
+    } else if (kind === 'x') {
+      const mode = v('mode') || 'account';
+      if (!v('bearer')) return this.toast?.('X needs your API bearer token (developer.x.com).');
+      if (mode === 'account' && !v('actor')) return this.toast?.('Which account? Type a handle.');
+      if (mode === 'list' && !/^\d+$/.test(v('listId'))) return this.toast?.('A list id is the number at the end of the list’s URL.');
+      if (mode === 'search' && !v('query')) return this.toast?.('What should it search for?');
+      src = { id, type: 'x', mode, actor: v('actor').replace(/^@/, ''), listId: v('listId'), query: v('query'), bearer: v('bearer'), name: mode === 'list' ? 'X list' : mode === 'search' ? `X: ${v('query')}` : `@${v('actor').replace(/^@/, '')} on X` };
+      // X's limits are tight: don't refresh every few minutes
+      if ((this.s.social.refreshMins || 10) < 30) this.s.social.refreshMins = 30;
     } else {
       if (!/^https?:\/\//.test(v('url'))) return this.toast?.('Paste a feed URL starting with http.');
       src = { id, type: 'rss', url: v('url'), name: new URL(v('url')).hostname.replace(/^www\./, '') };

@@ -61,7 +61,7 @@ window.watercooler.news.registerRanker({
 
 then pick it in Settings (`registerClusterer({ id, name, cluster(items) })` works the same way for grouping).
 
-**Social feed.** Posts scroll down the right side (📱, or <kbd>F</kbd>), and coworkers sometimes bring one up, as can you (💬 Bring up). Out of the box it's Bluesky's Discover feed and what's trending on mastodon.social, with no login. Add your own Bluesky timeline (with an app password), one account's posts, your Mastodon home timeline (with a token), a hashtag, or any RSS / Atom feed read as posts (a YouTube channel, a blog). X, Facebook and Instagram have no API for reading a personal feed (X's is paid), so they aren't supported. Sources are in `src/shared/social.ts`.
+**Social feed.** Posts scroll along the bottom (📱, or <kbd>F</kbd>), and coworkers sometimes bring one up, as can you (💬 Bring up). Out of the box it's Bluesky's Discover feed and what's trending on mastodon.social, with no login. Add your own Bluesky timeline (with an app password), one account's posts, your Mastodon home timeline (with a token), a hashtag, or any RSS / Atom feed read as posts (a YouTube channel, a blog). X works if you bring your own API bearer token from developer.x.com (one account, a list, or a search; reading posts needs a paid X plan, and its rate limits are tight, so the feed refreshes every 30 minutes or more), or paste an RSS bridge's feed URL. Facebook and Instagram have no API for reading a personal feed, so they aren't supported. Sources are in `src/shared/social.ts`.
 
 **You & voice.** Whether *you* type or speak, and separately for each coworker whether they use text or speech:
 

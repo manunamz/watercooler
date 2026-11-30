@@ -15,6 +15,7 @@ import { buildPrompt, parseReply } from './prompts';
 import { pick, rand, type DirectorUi, type LogEntry, type Turn, type TurnKind } from './turn';
 import { playSpeech, pumpSentences, revealText, speaks } from './voice';
 import { updateGaze, type GazeTarget } from './gaze';
+import { NETWORKS } from '../../../shared/social';
 
 export interface DirectorDeps {
   ctx: Ctx;
@@ -162,7 +163,7 @@ export class Director {
     this.topic = t;
     this.discussed.add(t.id);
     const p = t.post!;
-    this.playerSays(`Did you see this ${p.network === 'rss' ? 'post' : `post on ${p.network === 'bluesky' ? 'Bluesky' : 'Mastodon'}`} from ${p.author.name}? “${t.title}”`);
+    this.playerSays(`Did you see this ${p.network === 'rss' ? 'post' : `post on ${NETWORKS[p.network].name}`} from ${p.author.name}? “${t.title}”`);
   }
 
   bringUp(article: Article) {
