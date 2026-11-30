@@ -1,4 +1,4 @@
-# Watercooler
+# <img src="public/favicon.svg" width="40" height="40" alt="" align="top"> Watercooler
 
 [![underhood: model optional](https://underhood-badge.netlify.app/badges/model-optional.svg)](https://underhood-badge.netlify.app)
 

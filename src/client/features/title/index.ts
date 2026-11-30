@@ -19,7 +19,7 @@ export function installTitle(ctx: Ctx, parts: Pick<Parts, 'settings'>) {
 
   title.innerHTML = `
     <div class="title-card">
-      <div class="logo"><span class="drop"></span><h1>Watercooler</h1></div>
+      <div class="logo"><img class="mark" src="${import.meta.env.BASE_URL}favicon.svg" alt=""><h1>Watercooler</h1></div>
       <p class="tag">Stand around the cooler and talk about today’s news with ${s.agents.length === 1 ? 'a coworker' : `${s.agents.length} coworkers`}.</p>
       <div class="skins">${ROOMS.map((r) => `<button class="skin ${s.skin === r.id ? 'on' : ''}" data-skin="${r.id}"><span class="sw sw-${r.id}"></span><b>${r.name}</b></button>`).join('')}</div>
       <button class="primary big" data-start>Clock in</button>

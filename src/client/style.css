@@ -242,7 +242,8 @@ body.feed-open:has(.feed-rail.collapsed) #hud .log { bottom: 170px; }
 @keyframes rise { from { transform: translateY(20px) scale(0.97); opacity: 0; } }
 .title-card .logo { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .title-card h1 { margin: 0; font: 900 clamp(38px, 8vw, 54px)/1 var(--ui); letter-spacing: -1px; }
-.title-card .drop { width: 30px; height: 38px; background: #5bc0eb; clip-path: path('M15 0 C 4 15 0 21 0 27 A 15 15 0 0 0 30 27 C 30 21 26 15 15 0 Z'); filter: drop-shadow(0 0 0 var(--ink)); }
+.title-card .mark { width: 52px; height: 52px; }
+.brand .mark { width: 24px; height: 24px; align-self: center; margin-right: -4px; }
 .title-card .tag { color: var(--ink-soft); font-size: 16px; font-weight: 700; margin: 10px 0 18px; }
 .title-card .status { font-size: 13px; font-weight: 700; color: var(--ink-soft); min-height: 1.4em; margin: 12px 0 4px; }
 .title-card .status::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); border: 2px solid var(--ink); margin-right: 8px; vertical-align: -1px; animation: dot 1s infinite; }

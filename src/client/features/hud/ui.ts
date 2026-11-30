@@ -41,7 +41,7 @@ export class Hud {
     this.lines = [];
     root.innerHTML = `
       <div class="hud-top">
-        <div class="brand"><b>Watercooler</b><span class="clock"></span><span class="news-status"></span></div>
+        <div class="brand"><img class="mark" src="${import.meta.env.BASE_URL}favicon.svg" alt=""><b>Watercooler</b><span class="clock"></span><span class="news-status"></span></div>
         <div class="tools">
           <button data-log title="Conversation log (L)">📜 <span>Log</span></button>
           <button data-paper title="Read the paper (N)">📰 <span>Paper</span></button>

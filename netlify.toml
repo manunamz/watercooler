@@ -3,7 +3,7 @@
 # links.
 
 [build]
-  command = "VITE_DEMO=1 yarn build"
+  command = "VITE_DEMO=1 VITE_SITE_URL=$URL yarn build"
   publish = "dist"
 
 [build.environment]
