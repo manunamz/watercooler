@@ -4,6 +4,10 @@
 
 A Three.js game where you stand around the office water cooler and talk about today's news with one to six AI coworkers. They have faces, feelings, private thoughts and opinions. The paper on top of the cooler is today's actual news, and you can open it, flip through it, read the original articles, and download it as markdown.
 
+<!-- DEMO VIDEO: GitHub only plays videos it hosts itself. Edit this file on github.com, drag the
+demo .mp4 onto this spot (replacing this comment), and GitHub swaps in a
+https://github.com/user-attachments/assets/... link that renders as an inline player. -->
+
 Everything core runs with no model at all: coworkers fall back to scripted demo lines, and system voices fill in for the speech models. Hosted or local LLMs, Kokoro voices and Whisper listening add to that.
 
 ## Run it
