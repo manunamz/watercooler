@@ -2,7 +2,7 @@
 
 [![underhood: model optional](https://underhood-badge.netlify.app/badges/model-optional.svg)](https://underhood-badge.netlify.app)
 
-[![Demo: chatting with the coworkers at the cooler, holding a speech bubble to read it, flipping through the paper, bringing up a breaking story from the feed, setting a coworker's personality, then the San Francisco office](media/demo.webp)](media/demo.mp4)
+[![Demo: the coworkers chatting about a (staged) Riemann hypothesis headline, holding a speech bubble to read it, flipping through the paper, setting a coworker's personality, then golden hour in the office, the San Francisco high-rise by day and by night, and the "This is fine" office on fire](media/demo.webp)](media/demo.mp4)
 
 A Three.js game where you stand around the office water cooler and talk about today's news with one to six AI coworkers. They have faces, feelings, private thoughts and opinions. The paper on top of the cooler is today's actual news, and you can open it, flip through it, read the original articles, and download it as markdown.
 
