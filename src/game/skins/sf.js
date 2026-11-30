@@ -46,7 +46,10 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
 
   const room = buildInterior(group, statics, glossies, updaters, r, { quality, openPlan: true });
   // the rest of the floor: open-plan desks and the people working at them
-  const office = buildOpenPlan(group, updaters, quality, r);
+  // the floor fills and empties with the clock (a fixed time of day stands for a typical hour of it)
+  const now = new Date();
+  const hour = phase === 'live' ? now.getHours() + now.getMinutes() / 60 : { dawn: 6.5, day: 13, golden: 17.5, dusk: 19.5, night: 2.5 }[phaseId] ?? 13;
+  const office = buildOpenPlan(group, updaters, quality, r, { hour });
   group.add(merged(statics, vc({ roughness: 0.75 })));
   group.add(merged(glossies, vc({ roughness: 0.3, metalness: 0.2 })));
 
@@ -141,7 +144,8 @@ export function buildSF({ quality = 'high', phase = 'live' }) {
     ambience: 'fancy',
     far: 30000,
     phase: phaseId,
-    flavor: `You're in the cozy lounge corner of a big open-plan office floor about forty floors up in San Francisco, with dozens of other coworkers busy at their desk pods behind you, and floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, a sleeping corgi, cucumber water in the cooler.`,
+    crowd: { hour, ...office.staffing, headcount: office.headcount, sleeperAt: office.sleeperAt },
+    flavor: `You're in the cozy lounge corner of a big open-plan office floor about forty floors up in San Francisco, ${office.staffing.share > 0.6 ? 'with dozens of other coworkers busy at their desk pods behind you' : office.staffing.share > 0 ? 'with people drifting in or heading home from the desk pods behind you' : office.staffing.sleeper ? 'with the desk pods behind you dark and empty except a couple of people working late, and one who has given up and is asleep on a cot by their desk' : 'with the desk pods behind you nearly empty, just a couple of people working late'}, and floor-to-ceiling windows looking out over the city and the bay: the Golden Gate Bridge off to the left with the fog rolling under it and the Marin headlands behind, the Transamerica Pyramid straight ahead, Coit Tower, Pier 39 and Alcatraz to the right, Salesforce Tower right next door. It's ${phaseId === 'night' ? 'night and the city is lit up' : phaseId === 'golden' ? 'golden hour' : phaseId === 'dusk' ? 'dusk' : phaseId === 'dawn' ? 'early morning' : 'daytime'}. Oat-milk lattes, a sleeping corgi, cucumber water in the cooler.`,
     update(dt, t) { for (const u of updaters) u(dt, t); },
   };
 }

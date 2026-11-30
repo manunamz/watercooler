@@ -61,7 +61,21 @@ function boardTex() {
   });
 }
 
-export function buildOpenPlan(group, updaters, quality, r0) {
+/**
+ * How full the floor is at `hour` (0–24): a full house nine to five, thinning either side, a couple
+ * of people working late at night, and in the small hours one of them asleep on a cot by their desk.
+ */
+export function staffing(hour) {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 9 && h < 17) return { share: 0.95, huddle: true, meeting: true, walkers: 3, overtime: 0, sleeper: false, label: 'busy' };
+  if ((h >= 8 && h < 9) || (h >= 17 && h < 18.5)) return { share: 0.5, huddle: false, meeting: h < 9, walkers: 2, overtime: 0, sleeper: false, label: 'filling up or heading home' };
+  if ((h >= 7 && h < 8) || (h >= 18.5 && h < 20.5)) return { share: 0, huddle: false, meeting: false, walkers: 1, overtime: 6, sleeper: false, label: 'quiet' };
+  if (h >= 1 && h < 5.5) return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: true, label: 'nearly empty' };
+  return { share: 0, huddle: false, meeting: false, walkers: 0, overtime: 2, sleeper: false, label: 'nearly empty' };
+}
+
+export function buildOpenPlan(group, updaters, quality, r0, { hour = 13 } = {}) {
+  const shift = staffing(hour);
   const r = rng(4040);
   void r0;
   const low = quality === 'low';
@@ -212,26 +226,46 @@ export function buildOpenPlan(group, updaters, quality, r0) {
     tint(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 4).translate(0, 0.58, 0), 0x2b2d42), tint(new THREE.SphereGeometry(0.035, 6, 4).translate(0, 0.66, 0), 0xffffff),
   ];
   const beanGeo = mergeGeos(beanParts);
-  const want = low ? 36 : quality === 'high' ? 120 : 90;
+  // how many are in follows the hour: the whole floor nine to five, a few overtimers at night
+  const full = low ? 36 : quality === 'high' ? 120 : 90;
+  const want = shift.share ? Math.round(full * shift.share) : shift.overtime;
   r.shuffle?.(seats);
   const sitters = [];
   const order = seats.map((s, i) => [s, r()]).sort((a, b) => a[1] - b[1]).map(([s]) => s);
-  for (const s of order) { if (sitters.length >= want) break; if (r() < 0.85 || s.meeting) sitters.push({ ...s, col: r.pick(BEAN_COLORS), ph: r() * 100, rate: r.range(0.7, 1.3) }); }
+  for (const s of order) {
+    if (sitters.length >= want) break;
+    if (s.meeting && !shift.meeting) continue;
+    if (r() < 0.85 || s.meeting) sitters.push({ ...s, col: r.pick(BEAN_COLORS), ph: r() * 100, rate: r.range(0.7, 1.3) });
+  }
+  // the small hours: someone on a cot beside their desk, fast asleep
+  const sleeper = shift.sleeper ? order.find((s) => !s.meeting && !sitters.some((b) => b.x === s.x && b.z === s.z)) : null;
+  if (sleeper) {
+    const side = Math.sin(sleeper.face) || 1, cx = sleeper.x + 0.95, cz = sleeper.z;
+    S.push(bx(0.62, 0.05, 1.7, 0.02, 0x3d405b, cx, 0.22, cz), bx(0.56, 0.08, 1.62, 0.04, 0x8ecae6, cx, 0.27, cz), bx(0.34, 0.07, 0.24, 0.03, 0xfffaf0, cx, 0.35, cz - 0.62));
+    for (const [dx, dz] of [[-0.27, -0.78], [0.27, -0.78], [-0.27, 0.78], [0.27, 0.78]]) S.push(cyl(0.015, 0.015, 0.22, 0x3d405b, cx + dx, 0, cz + dz, 4));
+    S.push(bx(0.6, 0.06, 0.95, 0.03, r.pick([0xef476f, 0xffd166, 0xb388eb]), cx, 0.36, cz + 0.22));
+    void side;
+    const zz = new THREE.Sprite(new THREE.SpriteMaterial({ map: zzzTexture(), transparent: true, depthWrite: false }));
+    zz.position.set(cx, 0.9, cz - 0.4); zz.scale.set(0.5, 0.5, 1);
+    zz.userData.noOutline = true;
+    group.add(zz);
+    updaters.push((dt, t) => { const k = (t * 0.35) % 1; zz.position.y = 0.75 + k * 0.45; zz.material.opacity = Math.sin(k * Math.PI); });
+  }
   const standers = [];
-  for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; standers.push({ x: huddle.x + Math.cos(a) * 0.95, z: huddle.z + Math.sin(a) * 0.95, face: Math.atan2(-Math.cos(a), -Math.sin(a)), col: r.pick(BEAN_COLORS), ph: r() * 10 }); }
+  for (let i = 0; i < (shift.huddle ? 4 : 0); i++) { const a = i / 4 * Math.PI * 2 + 0.4; standers.push({ x: huddle.x + Math.cos(a) * 0.95, z: huddle.z + Math.sin(a) * 0.95, face: Math.atan2(-Math.cos(a), -Math.sin(a)), col: r.pick(BEAN_COLORS), ph: r() * 10 }); }
   // walkers: round the core, to the printer, to the kitchen and back
   const loops = [
     [[12.4, 6.0], [21.8, 6.0], [21.8, 17.6], [12.4, 17.6]],
     [[3.0, 6.0], [12.4, 6.0], [12.4, 17.6], [16.2, 17.6]],
     [[8.0, 0.9], [26.0, 0.9], [26.0, 6.2], [8.0, 6.2]],
-  ].slice(0, low ? 1 : 3).map((pts) => {
+  ].slice(0, Math.min(shift.walkers, low ? 1 : 3)).map((pts) => {
     const lens = [0];
     for (let k = 1; k <= pts.length; k++) { const a = pts[k - 1], b = pts[k % pts.length]; lens.push(lens[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
     return { pts, lens, len: lens.at(-1), col: r.pick(BEAN_COLORS), ph: r() * 60, sp: r.range(0.9, 1.2) };
   });
-  const N = sitters.length + standers.length + loops.length;
+  const N = sitters.length + standers.length + loops.length + (sleeper ? 1 : 0);
   const beanMat = vc({ roughness: 0.6 });
-  const beans = instanced(beanGeo, beanMat, Array.from({ length: N }, (_, i) => [0, 0, 0, 0, 1, 1, 1, (sitters[i] || standers[i - sitters.length] || loops[i - sitters.length - standers.length]).col]));
+  const beans = instanced(beanGeo, beanMat, Array.from({ length: N }, (_, i) => [0, 0, 0, 0, 1, 1, 1, (sitters[i] || standers[i - sitters.length] || loops[i - sitters.length - standers.length] || { col: 0xffd166 }).col]));
   beans.castShadow = false;
   group.add(beans);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = new THREE.Vector3(), s = new THREE.Vector3();
@@ -258,6 +292,8 @@ export function buildOpenPlan(group, updaters, quality, r0) {
       const x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
       set(sitters.length + standers.length + j, x, Math.abs(Math.sin(t * 7 + L.ph)) * 0.05, z, Math.atan2(b[0] - a[0], b[1] - a[1]), 1.05, 1.05);
     });
+    // the sleeper lies on the cot, breathing slowly
+    if (sleeper) set(N - 1, sleeper.x + 0.95, 0.55 + Math.sin(t * 0.9) * 0.008, sleeper.z + 0.12, 0, 1, 1 + Math.sin(t * 0.9) * 0.03, -Math.PI / 2); // head on the pillow
     beans.instanceMatrix.needsUpdate = true;
   });
 
@@ -271,5 +307,18 @@ export function buildOpenPlan(group, updaters, quality, r0) {
   const panelMat = new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff2d8, emissiveIntensity: 0.9, roughness: 0.5 });
   group.add(new THREE.Mesh(mergeGeos(panels.map((g) => tint(g, 0xffffff))), panelMat));
   for (const sm of signs) sm.userData.noOutline = true;
-  return { staticMat, screenMat, panelMat, carpet };
+  return { staticMat, screenMat, panelMat, carpet, sleeperAt: sleeper ? { x: sleeper.x + 0.95, z: sleeper.z } : null, staffing: shift, headcount: sitters.length + standers.length + loops.length + (sleeper ? 1 : 0) };
+}
+
+/** A floating "z Z z" for whoever's asleep. */
+function zzzTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.font = '900 44px Nunito, ui-rounded, sans-serif';
+  g.lineWidth = 6; g.strokeStyle = '#2b2d42'; g.fillStyle = '#fffaf3';
+  for (const [t, x, y, sz] of [['z', 20, 110, 30], ['Z', 52, 78, 44], ['z', 92, 46, 30]]) { g.font = `900 ${sz}px Nunito, ui-rounded, sans-serif`; g.strokeText(t, x, y); g.fillText(t, x, y); }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
