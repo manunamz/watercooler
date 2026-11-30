@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "vite --port 5333 --strictPort",
     "build": "vite build",
-    "start": "node server.js",
-    "check": "node scripts/check.js",
-    "test": "node --test tests/*.test.mjs",
-    "test:live": "node scripts/live-models.mjs"
+    "start": "node --import tsx server.ts",
+    "check": "node --import tsx scripts/check.ts",
+    "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json && tsc -p tsconfig.tools.json",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:live": "node --import tsx scripts/live-models.ts"
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",
@@ -19,7 +20,11 @@
     "three": "0.180.0"
   },
   "devDependencies": {
+    "@types/node": "^22",
+    "@types/three": "0.180.0",
     "playwright": "1.65.1",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
     "vite": "7"
   }
 }
