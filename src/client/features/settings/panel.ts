@@ -7,6 +7,7 @@ import { BREAKING_OUTLETS, BSKY_DISCOVER, NETWORKS } from '../../../shared/socia
 import { DEMO, demoNote } from '../../demo';
 import { LOOK_OPTIONS, randomLook } from '../coworkers/look';
 import { KOKORO_VOICES } from '../speech/speech';
+import { personalityClick, personalityEditor, personalityInput, presetPersonality } from './personality';
 import { ROOMS } from '../../core/rooms';
 import type { SettingsChange } from '../../core/context';
 import { agentFromPersona, defaults } from '../../settings';
@@ -176,6 +177,7 @@ export class SettingsPanel {
               ${this.modelPicker(s.providers.find((p) => p.id === a.providerId), a.model, `data-a="${i}" data-k="model"`, `a${i}`, { inherit: s.providers.find((p) => p.id === a.providerId)?.model || '' })}</span></label>
           </div>
           <label>Who they are<textarea data-a="${i}" data-k="bio" rows="2" maxlength="600">${esc(a.bio)}</textarea></label>
+          ${personalityEditor(a, i)}
           ${this.lookEditor(a, i)}
           <div class="row">
             <span class="lbl">Talks by</span>
@@ -419,6 +421,7 @@ export class SettingsPanel {
     if (t.dataset.tab) { this.tab = t.dataset.tab as TabId; this.render(); return; }
     if (t.dataset.tabLink) { e.preventDefault(); this.tab = t.dataset.tabLink as TabId; this.render(); return; }
     if (t.dataset.set) { setField(s.agents[+t.dataset.a!], t.dataset.set, t.dataset.v); this.commit('agents-soft'); this.render(); return; }
+    if (personalityClick(s.agents, t)) { this.commit('agents'); this.render(); return; }
     if (t.dataset.lookSet) { this.setLook(+t.dataset.a!, t.dataset.lookSet, t.dataset.v); this.render(); return; }
     if (t.dataset.setG) { setField(s, t.dataset.setG, t.dataset.v); this.commit(t.dataset.setG as SettingsChange); this.render(); return; }
     const act = t.dataset.act;
@@ -527,6 +530,7 @@ export class SettingsPanel {
   input(e: Event, isChange = false) {
     // an input, select or textarea: all have a value, and the checkboxes and file pickers are inputs
     const t = e.target as HTMLInputElement, s = this.s;
+    if (personalityInput(s.agents, t, isChange)) { if (isChange || t.dataset.trait) this.commit('agents-soft'); if (t.dataset.mbti !== undefined && isChange) this.render(); return; }
     if (t.tagName === 'SELECT' && t.value === '__other') {
       this.typing.add(t.dataset.a !== undefined ? `a${t.dataset.a}` : `p${t.dataset.p}`);
       this.render();
@@ -543,7 +547,7 @@ export class SettingsPanel {
       const a = s.agents[+t.dataset.a], k = t.dataset.k;
       if (k === 'persona' && isChange) {
         const p = personaByKey(t.value);
-        Object.assign(a, { persona: p.key, name: p.name, role: p.role, bio: p.bio, quips: p.quips, temperament: { ...p.temperament }, pitch: p.pitch, beat: agentFromPersona(p.key).beat });
+        Object.assign(a, { persona: p.key, name: p.name, role: p.role, bio: p.bio, quips: p.quips, temperament: { ...p.temperament }, pitch: p.pitch, beat: agentFromPersona(p.key).beat, ...presetPersonality(p.key) });
         this.commit('agents'); this.render(); return;
       }
       // picked "＋ Add …" in a coworker's provider list: set it up and switch them to it

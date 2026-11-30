@@ -411,3 +411,13 @@ body.feed-open:has(.feed-rail.collapsed) #hud .log { bottom: 170px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* a coworker's personality in Settings: type, trait sliders, lens chips */
+.personality { margin: 10px 0; padding: 10px 12px; border: 2.5px dashed var(--line); border-radius: 12px; }
+.personality .row { margin: 4px 0; }
+.traits { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 14px; margin: 6px 0; }
+.panel label.trait { font-size: 11px; gap: 2px; }
+.chip.lens.off { opacity: 0.55; }
+.chip.lens.sometimes { background: var(--paper-2); }
+.chip.lens.strongly { background: var(--accent); color: var(--accent-ink); }
+.agent-ui .tag .lens-badge { font-size: 12px; margin-left: -2px; }

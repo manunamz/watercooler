@@ -3,6 +3,7 @@ import { PERSONAS, personaByKey } from '../shared/personas';
 import { presetSources } from '../shared/feeds';
 import { defaultSocial } from '../shared/social';
 import type { AgentSpec, Settings } from '../shared/types';
+import { PERSONA_TRAITS, temperamentFrom } from '../shared/personality';
 
 const KEY = 'watercooler.settings.v1';
 
@@ -19,6 +20,8 @@ export function agentFromPersona(key: string, i = 0): AgentSpec {
     pitch: p.pitch, providerId: 'demo', model: '',
     mode: 'text', voice: VOICE_FOR[p.key] || 'af_heart', speed: 1,
     beat: BEAT_FOR[p.key] || '',
+    // personality: the preset's type, traits and lenses, and the temperament the traits make
+    ...(PERSONA_TRAITS[p.key] ? { mbti: PERSONA_TRAITS[p.key].mbti, big5: { ...PERSONA_TRAITS[p.key].big5 }, lenses: { ...PERSONA_TRAITS[p.key].lenses }, temperament: temperamentFrom(PERSONA_TRAITS[p.key].big5) } : {}),
     lookSeed: Math.floor(Math.random() * 1e9),
   };
 }

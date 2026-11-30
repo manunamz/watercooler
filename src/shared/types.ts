@@ -4,6 +4,8 @@
  * only, with no DOM or three.js, so the server, the tests and the page can all name them.
  */
 
+import type { Big5, LensMix } from './personality.js';
+
 /** How a coworker leans, 0 to 1 each: what their face does when they hear something. */
 export interface Temperament {
   warmth?: number;
@@ -37,6 +39,10 @@ export interface AgentSpec {
   bio: string;
   quips: string[];
   temperament: Temperament;
+  /** Personality beyond the bio: Big Five traits, an MBTI type that set them, the lenses they lean into (see personality.ts). */
+  big5?: Big5;
+  mbti?: string;
+  lenses?: LensMix;
   pitch: number;
   voicePitch?: number;
   providerId: string;

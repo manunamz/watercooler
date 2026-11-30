@@ -5,6 +5,7 @@ import { EMOTION_NAMES, normalizeEmotion } from '../../../shared/emotions';
 import type { Character } from '../coworkers/character';
 import type { Director } from './director';
 import type { Reply, Turn } from './turn';
+import { describeLenses, describeTraits } from '../../../shared/personality';
 
 export const FORMAT = `Respond in exactly this format and nothing else:
 FEEL: <one word from: ${EMOTION_NAMES.join(', ')}> <intensity from 0.1 to 1.0>
@@ -47,6 +48,9 @@ export function buildPrompt(d: Director, turn: Turn) {
   const player = s.playerName || 'You';
   const system = [
     `You are ${a.spec.name}, ${a.spec.role ? `${a.spec.role}. ` : ''}${a.spec.bio}${a.spec.beat ? ` You follow ${a.spec.beat} news more closely than most and tend to steer toward it.` : ''}`,
+    // the rest of their personality: traits (or a type), and the lenses they read the news through
+    a.spec.big5 ? describeTraits(a.spec.big5, a.spec.mbti) : '',
+    describeLenses(a.spec.lenses),
     `You're standing around the office water cooler making small talk about today's news with ${others.length ? `${others.join(', ')} and ` : ''}${player}, a coworker.`,
     d.ctx.rooms.current?.flavor || '',
     'Talk like a real person at work: short, casual, specific, a bit of personality. Have genuine opinions that fit your character, and feel free to disagree, tease, ask questions, or change your mind. Be a decent coworker. Only claim facts that are in the headlines or that are common knowledge; if you don’t know details, say so like a person would. No emojis, no markdown, no stage directions, never mention being an AI.',

@@ -3,6 +3,8 @@
 
 import { reactTo } from '../../../shared/emotions';
 import type { AgentSpec, Article } from '../../../shared/types';
+import { lensLine } from '../../../shared/lenses';
+import { pickLens } from '../../../shared/personality';
 
 const pick = <T>(a: readonly T[]): T => a[Math.floor(Math.random() * a.length)];
 
@@ -34,7 +36,7 @@ function shortTitle(t: string | undefined) {
 
 /** What a demo line is about: who says it, what kind of turn, and what was said last. */
 export interface MockOptions {
-  persona: Pick<AgentSpec, 'temperament' | 'quips'>;
+  persona: Pick<AgentSpec, 'temperament' | 'quips' | 'lenses'>;
   kind: string;
   topic?: Pick<Article, 'title'> | null;
   lastLine?: { name: string; text: string };
@@ -63,6 +65,9 @@ export function mockReply({ persona, kind, topic, lastLine, player, label, fine 
     const q = /\?\s*$/.test(lastLine?.text || '');
     say = `${q ? pick(['Good question.', 'Ooh.', 'Hmm.']) : pick(ACKS)} ${take}${quip}${Math.random() < 0.3 ? ` What do you think, ${player}?` : ''}`;
   }
+  // now and then they answer through their lens instead (a fact-check, a TL;DR, the hole, the framing…)
+  const lens = kind === 'event' ? null : pickLens(persona.lenses);
+  if (lens) say = kind === 'open' ? `Morning, ${player}. ${lensLine(lens, topic)}` : lensLine(lens, topic);
   const intensity = (0.45 + Math.random() * 0.45).toFixed(1);
   return `FEEL: ${emotion} ${intensity}\nTHINK: ${pick(THOUGHTS)}\nSAY: ${say.replace(/\s+/g, ' ').trim()}`;
 }

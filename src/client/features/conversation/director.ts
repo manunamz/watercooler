@@ -16,6 +16,7 @@ import { pick, rand, type DirectorUi, type LogEntry, type Turn, type TurnKind } 
 import { playSpeech, pumpSentences, revealText, speaks } from './voice';
 import { updateGaze, type GazeTarget } from './gaze';
 import { NETWORKS } from '../../../shared/social';
+import { talkiness } from '../../../shared/personality';
 
 export interface DirectorDeps {
   ctx: Ctx;
@@ -214,7 +215,11 @@ export class Director {
     // favour whoever has spoken least recently
     const lastIdx = (a: Character) => { for (let i = this.history.length - 1; i >= 0; i--) if (this.history[i].who === a.spec.id) return i; return -1; };
     pool.sort((a, b) => lastIdx(a) - lastIdx(b));
-    return Math.random() < 0.65 ? pool[0] : pick(pool);
+    if (Math.random() < 0.6) return pool[0];
+    // otherwise the more outgoing jump in more often
+    let r = Math.random() * pool.reduce((n, a) => n + talkiness(a.spec.big5), 0);
+    for (const a of pool) { if ((r -= talkiness(a.spec.big5)) <= 0) return a; }
+    return pick(pool);
   }
 
   /** Who the player is talking to: named coworkers (in the order named), and whether it's everyone. */

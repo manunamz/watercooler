@@ -7,6 +7,7 @@ import type { Character } from './character';
 import type { Emotion } from '../../../shared/emotions';
 import type { Ctx } from '../../core/context';
 import type { Article, Settings } from '../../../shared/types';
+import { mainLens } from '../../../shared/personality';
 
 /** One coworker's bubbles and tag, and where they were last drawn. */
 interface Item {
@@ -53,6 +54,9 @@ export class Bubbles {
         <div class="speech" aria-live="polite"><span class="text"></span><span class="wave"><i></i><i></i><i></i><i></i><i></i></span></div>
         <div class="tag"><span class="emo"></span><span class="name"></span></div>`;
       el.querySelector('.name')!.textContent = c.spec.name;
+      // the lens they lean into most, as a small badge after their name
+      const lens = mainLens(c.spec.lenses);
+      if (lens) el.querySelector('.name')!.insertAdjacentHTML('afterend', `<span class="lens-badge" title="${lens.name}">${lens.icon}</span>`);
       el.style.setProperty('--bean', c.look.color);
       el.querySelector<HTMLElement>('.tag')!.addEventListener('click', (e) => this.onTag?.(c, e.shiftKey));
       this.root.appendChild(el);
