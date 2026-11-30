@@ -11,7 +11,7 @@
 //     USGS 3DEP (public domain), with NOAA bathymetry for the bay.
 //
 // Everything is projected to meters around our tower (city space: x east, z south) and quantized.
-// See src/game/skins/sf/data.ts for the reader and the file layout.
+// See src/client/world/sf/data.ts for the reader and the file layout.
 
 import { mkdirSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';

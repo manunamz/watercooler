@@ -12,4 +12,4 @@
 [functions]
   directory = "netlify/functions"
   node_bundler = "esbuild"
-  included_files = ["src/**", "server/**"]
+  included_files = ["src/server/**", "src/shared/**"]

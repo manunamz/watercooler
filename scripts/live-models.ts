@@ -2,7 +2,8 @@
 // each provider you have a key for (ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY,
 // GROQ_API_KEY, GEMINI_API_KEY) and each local server that's running (Ollama, LM Studio,
 // llama.cpp). Costs a few tokens per model. Usage: yarn test:live [model …]
-import { TEMPLATES, listModels, testProvider, KNOWN_MODELS } from '../src/llm/providers.js';
+import { listModels, testProvider } from '../src/client/llm/providers.js';
+import { KNOWN_MODELS, TEMPLATES } from '../src/shared/providers.js';
 
 const KEYS: Record<string, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY', openrouter: 'OPENROUTER_API_KEY', groq: 'GROQ_API_KEY', gemini: 'GEMINI_API_KEY' };
 const PICK: Record<string, string[]> = { openai: ['gpt-4o-mini', 'gpt-5-mini'], openrouter: ['openai/gpt-4o-mini'], groq: ['llama-3.3-70b-versatile'], gemini: ['gemini-2.5-flash'] };

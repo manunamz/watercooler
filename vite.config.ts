@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { apiMiddleware } from './server/api.js';
+import { apiMiddleware } from './src/server/api.js';
 
 export default defineConfig({
   plugins: [{

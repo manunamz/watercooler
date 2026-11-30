@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port 5333 --strictPort",
     "build": "vite build",
-    "start": "node --import tsx server.ts",
+    "start": "node --import tsx src/server/server.ts",
     "check": "node --import tsx scripts/check.ts",
     "typecheck": "tsc -p tsconfig.server.json && tsc -p tsconfig.client.json && tsc -p tsconfig.tools.json",
     "test": "node --import tsx --test tests/*.test.ts",

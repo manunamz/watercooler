@@ -2,9 +2,9 @@
 // breaks falls back to Coverage instead of breaking the paper.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RANKERS, rankItems, wilson, customRanker, CUSTOM_EXAMPLE } from '../src/news/rank.js';
+import { RANKERS, rankItems, wilson, customRanker, CUSTOM_EXAMPLE } from '../src/shared/rank.js';
 import type { Article, FeedItem } from '../src/shared/types.js';
-import type { Cluster } from '../src/news/rank.js';
+import type { Cluster } from '../src/shared/rank.js';
 
 const now = Date.parse('2026-11-29T18:00:00Z'), h = 3600e3;
 const items = [

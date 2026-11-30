@@ -3,7 +3,7 @@
 // visitor: it fetches only the built-in feed list and the articles those feeds link to.
 
 import { getStore } from '@netlify/blobs';
-import { buildEdition, buildSocial } from '../../server/pipeline.js';
+import { buildEdition, buildSocial } from '../../src/server/pipeline.js';
 
 export async function refresh() {
   const store = getStore('watercooler');

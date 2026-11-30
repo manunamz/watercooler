@@ -2,7 +2,7 @@
 // No network and no keys: fetch is stubbed. `yarn test:live` checks the real APIs.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChatBody } from '../src/llm/providers.js';
+import { TEMPLATES, type ChatBody } from '../src/shared/providers.js';
 import type { Provider } from '../src/shared/types.js';
 
 /** A request the stubbed fetch saw. */
@@ -32,7 +32,7 @@ const anthropicText = (...parts: string[]) => sse([
 ]);
 const openaiText = (...parts: string[]) => sse([...parts.map((t) => ({ choices: [{ delta: { content: t } }] })), '[DONE]']);
 
-const { streamChat, listModels, testProvider, TEMPLATES } = await import('../src/llm/providers.js');
+const { streamChat, listModels, testProvider } = await import('../src/client/llm/providers.js');
 const read = async (gen: AsyncIterable<string>) => { let s = ''; for await (const p of gen) s += p; return s; };
 const tpl = (key: string, extra: Partial<Provider> = {}): Provider => ({ id: key, ...TEMPLATES.find((t) => t.key === key)!, apiKey: 'k', ...extra });
 const ask = { system: 'sys', prompt: 'hi', temperature: 0.95 };
