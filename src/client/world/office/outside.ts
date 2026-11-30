@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { box, merged, place, radialSprite, skyDome, tint, vc, type Rng } from '../util';
+import type { Daylight } from './daylight';
 import { ball, car, cylAt, rbox, shade, tree } from './kit';
 import { lotTex } from './textures';
 
@@ -11,15 +12,22 @@ const GROUND = -0.6;
 
 type Updater = (dt: number, t: number) => void;
 
-export function buildOutside({ fine, r, quality, flameMaterial }: { fine: boolean; r: Rng; quality: string; flameMaterial: () => THREE.ShaderMaterial }) {
+export function buildOutside({ fine, r, quality, flameMaterial, day }: { fine: boolean; r: Rng; quality: string; flameMaterial: () => THREE.ShaderMaterial; day: Daylight }) {
   const group = new THREE.Group();
   const updaters: Updater[] = [];
   const parts: THREE.BufferGeometry[] = [];
 
-  const sky = fine
-    ? skyDome(300, { top: 0x3c0c0a, mid: 0xa82a14, bottom: 0x2a0c06, sunDir: new THREE.Vector3(1, 0.12, -0.35), sunColor: 0xffb060, sunSize: 0.06, glow: 0.7 })
-    : skyDome(300, { top: 0x6fb6e8, mid: 0xbfe3ff, bottom: 0xe6f6ff, sunDir: new THREE.Vector3(1, 0.45, -0.5), sunColor: 0xfff2d0, glow: 0.35 });
+  // the sky (and at night its stars) for the time of day
+  const sky = skyDome(300, day.sky);
   group.add(sky);
+  if (day.stars) {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i < 400; i++) { const p = new THREE.Vector3(0.4 + r() * 0.6, 0.12 + r() * 0.9, r() * 2 - 1).normalize().multiplyScalar(280); pts.push(p); }
+    const stars = new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts), new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
+    group.add(stars);
+  }
+  // what glows outside after dark: the lot's lamps and the office park's windows
+  const glow: THREE.BufferGeometry[] = [];
 
   // ground, lot, curbs, hedges
   parts.push(place(tint(new THREE.PlaneGeometry(240, 240), fine ? 0x3a2418 : 0x9bc53d), 60, GROUND, 0, -Math.PI / 2));
@@ -47,6 +55,7 @@ export function buildOutside({ fine, r, quality, flameMaterial }: { fine: boolea
   for (const z of [-14, 0, 14]) {
     parts.push(cylAt(0.08, 0.1, 5, fine ? 0x1a1410 : 0x3d405b, 22, GROUND + 2.5, z, 0, 0, 0, 8));
     parts.push(rbox(1.0, 0.18, 0.4, fine ? 0x1a1410 : 0x3d405b, 21.8, GROUND + 4.9, z, 0, 0.06, 1));
+    if (!fine) glow.push(ball(0.16, 0xfff6d8, 21.5, GROUND + 4.82, z, 2.2, 0.5, 1.2, [10, 6]));
   }
 
   if (!fine) {
@@ -59,7 +68,7 @@ export function buildOutside({ fine, r, quality, flameMaterial }: { fine: boolea
     // the office park across the way: two pastel blocks with window bands
     for (const [bx, bz, w, h, col] of [[56, -16, 18, 10, 0xe07a5f], [62, 12, 24, 14, 0xffd6a5]] as const) {
       parts.push(rbox(10, h, w, col, bx, GROUND, bz, 0, 0.6, 2));
-      for (let fl = 0; fl < Math.floor(h / 3.2); fl++) parts.push(rbox(0.2, 1.4, w - 2, 0x8ecae6, bx - 5.02, GROUND + 1.4 + fl * 3.2, bz, 0, 0.08, 1));
+      for (let fl = 0; fl < Math.floor(h / 3.2); fl++) glow.push(rbox(0.2, 1.4, w - 2, 0xffffff, bx - 5.02, GROUND + 1.4 + fl * 3.2, bz, 0, 0.08, 1));
       parts.push(rbox(10.4, 0.4, w + 0.4, shade(col, -0.1), bx, GROUND + h, bz, 0, 0.1, 1));
     }
     // hills
@@ -140,5 +149,12 @@ export function buildOutside({ fine, r, quality, flameMaterial }: { fine: boolea
     });
   }
 
+  if (glow.length) {
+    // window glass by day, warm lit windows and lamps by night
+    const lit = new THREE.MeshStandardMaterial({ vertexColors: true, color: day.lamps > 0.5 ? 0xffe2a8 : 0x8ecae6, emissive: 0xffd9a0, emissiveIntensity: day.lamps * 0.9, roughness: 0.4, fog: day.lamps < 0.5 });
+    const m = merged(glow, lit);
+    m.castShadow = false;
+    group.add(m);
+  }
   return { group, update: (dt: number, t: number) => { for (const u of updaters) u(dt, t); } };
 }

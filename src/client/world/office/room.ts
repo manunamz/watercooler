@@ -6,6 +6,9 @@
 import * as THREE from 'three';
 import { box, merged, place, radialSprite, rng, tint, vc } from '../util';
 import { buildBonsai } from '../props/bonsai';
+import { buildLamp } from '../props/lamp';
+import { officeDaylight } from './daylight';
+import type { SfPhase } from '../../../shared/types';
 import { ball, books, chair, cylAt, deskLamp, mug, paperStack, penCup, photoFrame, plant, rbox, rboxAt, shade, succulent, type Sink } from './kit';
 import { buildOutside } from './outside';
 import type { Room } from '../../core/rooms';
@@ -37,7 +40,8 @@ function decal(group: THREE.Object3D, tex: THREE.Texture, w: number, h: number, 
   return m;
 }
 
-export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean; quality?: string }): Room {
+export function buildOffice({ fine = false, quality = 'high', phase = 'live' }: { fine?: boolean; quality?: string; phase?: SfPhase }): Room {
+  const day = officeDaylight(phase, fine);
   const group = new THREE.Group();
   const updaters: Updater[] = [];
   const r = rng(fine ? 77 : 76);
@@ -144,7 +148,7 @@ export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean
   mug(sink, XR - 0.14, 0.91, -0.7, fine ? 0xe8e0cc : 0xef476f, Math.PI / 2);
   paperStack(sink, XR - 0.16, 0.91, 1.05, 0.1, 3);
 
-  const outside = buildOutside({ fine, r, quality, flameMaterial });
+  const outside = buildOutside({ fine, r, quality, flameMaterial, day });
   group.add(outside.group);
   updaters.push(outside.update);
 
@@ -308,6 +312,7 @@ export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean
 
   // --- cubicles (left side) ---------------------------------------------------
   let bonsai: THREE.Group | null = null;
+  let lamp: THREE.Group | null = null;
   const screens = [];
   const kinds = fine ? ['sheet', 'fire', 'mail', 'code', 'deck', 'sheet'] : ['sheet', 'code', 'mail', 'deck', 'sheet', 'code'];
   const PN: THREE.BufferGeometry[] = [];
@@ -346,13 +351,15 @@ export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean
     S.push(box(0.004, 0.26, 0.2, fine ? 0xe8dcc0 : 0xffffff, x0 + 1.5 - 0.033, 0.88, z0 + 0.9), box(0.005, 0.06, 0.2, fine ? 0xa82a1e : 0xef476f, x0 + 1.5 - 0.035, 1.08, z0 + 0.9));
     // desk clutter, a different mix per desk
     const dy = 0.77;
-    const picks = [['mug', 'bonsai', 'succ'], ['lamp', 'paper', 'mug'], ['photo', 'pens', 'succ'], ['books', 'mug', 'paper'], ['lamp', 'photo', 'pens'], ['succ', 'paper', 'mug']][n];
+    const picks = [['mug', 'bonsai', 'succ'], ['lamp', 'paper', 'mug'], ['photo', 'pens', 'succ'], ['books', 'mug', 'paper'], ['luxo', 'photo', 'pens'], ['succ', 'paper', 'mug']][n];
     const slots = [[x0 + 0.26, z0 + 0.25], [x0 + 1.2, z0 + 0.25], [x0 + 1.25, z0 + 0.55]];
     picks.forEach((p, k) => {
       const [sx, sz] = slots[k];
       if (p === 'mug') mug(sink, sx, dy, sz, r.pick(fine ? [0xe8e0cc, 0xd8c8a8] : [0xef476f, 0x5bc0eb, 0xffd166, 0xffffff]), r() * 3);
       else if (p === 'books') books(sink, sx, dy, sz, 0.1, r, fine);
       else if (p === 'succ') succulent(sink, sx, dy, sz, fine, r.pick([0xf7aef8, 0xffd166, 0x8ecae6]));
+      // the desk lamp nearest the cooler is a Luxo-style one, tall enough to peek over the partition at you (and a link out)
+      else if (p === 'luxo') { lamp = buildLamp(sx + 0.05, dy, sz + 0.05, { color: fine ? 0x6a7a44 : 0xffd166, scale: 1.55, ry: 0.5 }); group.add(lamp); }
       else if (p === 'lamp') deskLamp(sink, sx, dy, sz, 0, fine ? 0x6a7a44 : r.pick([0xff8a5b, 0xffd166, 0x5bc0eb]));
       else if (p === 'paper') paperStack(sink, sx, dy, sz, r.range(-0.3, 0.3), 3);
       else if (p === 'pens') penCup(sink, sx, dy, sz);
@@ -453,16 +460,17 @@ export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean
   const lights = new THREE.Group();
   group.add(lights);
   // Agent Office's rig: warm sky, tan ground bounce, a little flat ambient, one sun through the window
-  lights.add(new THREE.HemisphereLight(fine ? 0xffb070 : 0xfff5e6, fine ? 0x5a2410 : 0xc9a27a, fine ? 1.0 : 1.5));
-  lights.add(new THREE.AmbientLight(fine ? 0xffd0a0 : 0xffffff, fine ? 0.35 : 0.5));
-  const sun = new THREE.DirectionalLight(fine ? 0xff8a4a : 0xfff1d6, fine ? 1.3 : 2.0);
-  sun.position.set(9, 6, -2); sun.target.position.set(0, 0, 0);
+  // its colors and strengths follow the time of day (daylight.ts)
+  lights.add(new THREE.HemisphereLight(day.hemi[0], day.hemi[1], day.hemi[2]));
+  lights.add(new THREE.AmbientLight(fine ? 0xffd0a0 : 0xffffff, day.ambient));
+  const sun = new THREE.DirectionalLight(day.sun.color, day.sun.intensity);
+  sun.position.set(...day.sun.at); sun.target.position.set(0, 0, 0);
   sun.castShadow = quality !== 'low';
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 30 });
   sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
   lights.add(sun, sun.target);
-  const key = new THREE.PointLight(fine ? 0xffa050 : 0xfff4e6, fine ? 1.6 : 1.0, 6, 1.5);
+  const key = new THREE.PointLight(fine ? 0xffa050 : 0xfff4e6, (fine ? 1.6 : 1.0) * day.key, 6, 1.5);
   key.position.set(0, 2.1, 0.4);
   key.castShadow = quality === 'high';
   key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.002;
@@ -474,16 +482,18 @@ export function buildOffice({ fine = false, quality = 'high' }: { fine?: boolean
   return {
     group,
     // props that open a page when clicked
-    links: bonsai ? [bonsai] : [],
-    fog: fine ? new THREE.FogExp2(0x3a1608, 0.03) : null,
-    background: fine ? 0x3a1608 : 0xbfe3ff,
+    // (set inside the desk loop's callback, so TypeScript can't see they may not be null)
+    links: ([bonsai, lamp] as (THREE.Group | null)[]).filter((x): x is THREE.Group => !!x),
+    fog: fine ? new THREE.FogExp2(day.fog?.color ?? day.background, day.fog?.density ?? 0.03) : day.fog ? new THREE.FogExp2(day.fog.color, day.fog.density) : null,
+    background: day.background,
+    phase: day.phase,
     envIntensity: fine ? 0.35 : 0.55,
     exposure: 1.0,
     cup: fine ? 'mug' : 'paper',
     ambience: fine ? 'fire' : 'office',
     flavor: fine
       ? 'The office is visibly on fire: flames on the desks (one has a bonsai going up like a torch), the copier, the microwave and the window blinds, smoke under the ceiling, embers drifting past, a red sky outside. A banner on the wall says EVERYTHING IS FINE and the sign reads 0 days since the last fire. Everyone, including you, is calmly ignoring it. Mention it only in passing and in a calm, unbothered way, the way people do. Everything is fine.'
-      : 'It’s a regular weekday in an ordinary mid-size office: maple floors, a round rug by the water cooler, cubicles (someone keeps a bonsai on their desk), one flickering fluorescent light, a bulletin board with a potluck sign-up, donuts on the credenza, a vending machine, an out-of-order copier, a little kitchenette, and a window onto the parking lot.',
+      : 'It’s a regular weekday in an ordinary mid-size office: maple floors, a round rug by the water cooler, cubicles (someone keeps a bonsai on their desk), one flickering fluorescent light, a bulletin board with a potluck sign-up, donuts on the credenza, a vending machine, an out-of-order copier, a little kitchenette, and a window onto the parking lot.' + ` ${day.words}`,
     update(dt: number, t: number, camera?: THREE.Camera) { for (const u of updaters) u(dt, t, camera); },
   };
 }

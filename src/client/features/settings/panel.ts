@@ -370,7 +370,7 @@ export class SettingsPanel {
     return `
       <h4>Office</h4>
       <div class="skins">${ROOMS.map(({ id: k, ...v }) => `<button class="skin ${s.skin === k ? 'on' : ''}" data-act="skin" data-v="${k}"><span class="sw sw-${k}"></span><b>${esc(v.name)}</b><span>${esc(v.blurb)}</span></button>`).join('')}</div>
-      ${s.skin === 'sf' ? `<div class="row"><span class="lbl">Time of day</span><div class="seg">${['live', 'dawn', 'day', 'golden', 'dusk', 'night'].map((p) => `<button data-set-g="sfPhase" data-v="${p}" class="${s.sfPhase === p ? 'on' : ''}">${p === 'live' ? 'Your clock' : p}</button>`).join('')}</div></div>` : ''}
+      <div class="row"><span class="lbl">Time of day</span><div class="seg">${['live', 'dawn', 'day', 'golden', 'dusk', 'night'].map((p) => `<button data-set-g="sfPhase" data-v="${p}" class="${s.sfPhase === p ? 'on' : ''}">${p === 'live' ? 'Your clock' : p}</button>`).join('')}</div></div>
       <h4>Conversation</h4>
       <div class="row wrap">
         <label class="check"><input type="checkbox" data-gb="showThoughts" ${s.showThoughts ? 'checked' : ''}> Show private thoughts</label>

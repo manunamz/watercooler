@@ -46,9 +46,9 @@ export interface RoomKind {
 
 /** Every room, in the order the title screen and Settings offer them. */
 export const ROOMS: readonly RoomKind[] = [
-  { id: 'office', name: 'Average office', blurb: 'Maple floors, a flickering light, a potluck sign-up.', build: ({ quality }) => buildOffice({ fine: false, quality }) },
+  { id: 'office', name: 'Average office', blurb: 'Maple floors, a flickering light, a potluck sign-up.', build: ({ quality, sfPhase }) => buildOffice({ fine: false, quality, phase: sfPhase }) },
   { id: 'sf', name: 'SF high-rise', blurb: 'A corner office forty floors over San Francisco.', build: ({ quality, sfPhase }) => buildSF({ quality, phase: sfPhase }) },
-  { id: 'fine', name: 'This is fine', blurb: 'The office is on fire. Everyone is fine.', build: ({ quality }) => buildOffice({ fine: true, quality }) },
+  { id: 'fine', name: 'This is fine', blurb: 'The office is on fire. Everyone is fine.', build: ({ quality, sfPhase }) => buildOffice({ fine: true, quality, phase: sfPhase }) },
 ];
 
 export class Rooms {
