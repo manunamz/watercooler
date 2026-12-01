@@ -9,6 +9,9 @@
 [build.environment]
   NODE_VERSION = "22"
   VITE_REPO_URL = "https://github.com/manunamz/watercooler"
+  # Transformers.js pulls in onnxruntime-node, whose install script downloads CUDA binaries on
+  # Linux; the game runs the models in the browser, so the build skips that
+  ONNXRUNTIME_NODE_INSTALL_CUDA = "skip"
 
 [functions]
   directory = "netlify/functions"
