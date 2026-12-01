@@ -80,6 +80,8 @@ node_modules):
 News and posts
 
 Headlines, summaries and images belong to their publishers and authors. Watercooler shows
-headlines and short summaries from public RSS / Atom feeds and public social APIs, always linked
-to the original, and loads images from the publishers' own sites. Sound effects are synthesized in
+headlines and short summaries from public RSS / Atom feeds (the outlets listed in
+src/shared/social.ts and src/shared/feeds.ts) and public APIs (Hacker News through Algolia's HN
+Search API, Lobsters, and Bluesky, Mastodon or X when a player adds them), always linked to the
+original, and loads images from the publishers' own sites. Sound effects are synthesized in
 the browser; there are no audio files.

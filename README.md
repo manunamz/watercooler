@@ -116,9 +116,22 @@ TypeScript throughout, laid out like [Agent Office](https://github.com/AgentSyst
 
 Sound is all synthesized, and all art is procedural. The one data asset is the SF skin's city, `public/sf/city.bin`.
 
-## Credits
+## Credits & license
 
-- The SF skin's city (buildings, streets, parks, water, piers, trees, cable car tracks) is built from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/). The baked file `public/sf/city.bin` is a derived database and is likewise available under the ODbL; `scripts/bake-sf.ts` regenerates it.
-- Its terrain comes from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Tilezen), which here are USGS 3DEP elevation data (public domain), with NOAA bathymetry for the bay.
+Watercooler is MIT-licensed ([LICENSE](LICENSE)). It stands on a lot of other people's work; the full notices and license texts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-The look (toon shading, ink outlines, the bean-shaped coworkers with their headsets and antenna lights, the cream-and-ink UI) follows [Agent Office](https://github.com/AgentSystemLabs/agent-office), used under its MIT license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+**Look.** The toon shading, ink outlines, bean-shaped coworkers with their headsets and antenna lights, and the cream-and-ink UI follow [Agent Office](https://github.com/AgentSystemLabs/agent-office) by AgentSystemLabs (MIT).
+
+**The San Francisco skin.** Buildings, streets, parks, water, piers, trees and cable car tracks come from map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the [Open Database License](https://opendatacommons.org/licenses/odbl/); the baked `public/sf/city.bin` is a derived database under the same license, and `scripts/bake-sf.ts` regenerates it. Terrain is from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (Tilezen), here USGS 3DEP elevation (public domain) with NOAA bathymetry for the bay.
+
+**Voices and listening.** [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad (Apache 2.0) through [kokoro-js](https://github.com/hexgrad/kokoro), and OpenAI's [Whisper](https://github.com/openai/whisper) (MIT) through [Transformers.js](https://github.com/huggingface/transformers.js) (Apache 2.0); the ONNX conversions are by [onnx-community](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) and [Xenova](https://huggingface.co/Xenova/whisper-base.en). Both download from Hugging Face the first time you turn them on.
+
+**Code.** [three.js](https://threejs.org) (MIT) draws everything, including its OutlineEffect and BufferGeometryUtils add-ons. [linkedom](https://github.com/WebReflection/linkedom) (ISC) reads feeds on the server, and [@netlify/blobs](https://github.com/netlify/blobs) (MIT) stores the demo's paper.
+
+**Type.** [Nunito](https://fonts.google.com/specimen/Nunito), [Playfair Display](https://fonts.google.com/specimen/Playfair+Display), [Source Serif 4](https://fonts.google.com/specimen/Source+Serif+4) and [UnifrakturMaguntia](https://fonts.google.com/specimen/UnifrakturMaguntia), all under the SIL Open Font License, from Google Fonts.
+
+**News and posts.** The paper and the feed read public feeds and APIs: NBC News, Fox News, CBS News, ABC News, NPR, The New York Times, The Washington Post, The Wall Street Journal, BBC News, PBS NewsHour and The Hill; [Hacker News](https://news.ycombinator.com) through [Algolia's HN API](https://hn.algolia.com/api); [Lobsters](https://lobste.rs); and Bluesky, Mastodon and X when you add them. Headlines, summaries and images belong to their publishers and authors; everything links to the original, and images load from the publishers' own sites.
+
+**Ranking.** The news rankers are open formulas, credited to where they come from: Hacker News' and Reddit's "hot" rankings, Lobsters' hotness, Evan Miller's [Wilson score](https://www.evanmiller.org/how-not-to-sort-by-average-rating.html) and Bayesian average ratings, Mastodon's trending, and Facebook's original EdgeRank.
+
+**Sound.** Every sound effect is synthesized in the browser; there are no audio files.
