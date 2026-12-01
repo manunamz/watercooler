@@ -249,6 +249,8 @@ export function toArticle(c: Cluster, score: number): Article & { score: number 
     coverage: [...new Set(c.items.map((i) => i.source))],
     also: pool.filter((i) => i !== lead).slice(0, 4).map((i) => ({ source: i.source, url: i.url, title: i.title })),
     comments: hn?.comments, points: hn?.points, commentCount: hn?.commentCount,
+    // where the outlet it's credited to discusses it, for "Read at …" (only an aggregator has one)
+    ...(lead.comments ? { discussion: lead.comments } : {}),
     cats: lead.cats,
     score,
   };

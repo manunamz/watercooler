@@ -123,6 +123,8 @@ export interface Article {
   coverage: string[];
   also?: { source: string; url: string; title: string }[];
   comments?: string;
+  /** The credited source's own discussion page (Hacker News, Lobsters), where "Read at" goes. */
+  discussion?: string;
   points?: number;
   commentCount?: number;
   cats?: string[];

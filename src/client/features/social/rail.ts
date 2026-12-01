@@ -136,7 +136,7 @@ export class FeedRail {
         <time>${ago(p.createdAt)}</time>
       </header>
       ${p.repostedBy ? `<div class="rt">↻ ${esc(p.repostedBy)} reposted</div>` : ''}
-      <div class="body"><p>${esc(p.text)}</p>${p.image ? `<img class="pic" src="${img(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>
+      <div class="body"><p>${p.link ? `<a class="headline" href="${esc(safeUrl(p.link))}" target="_blank" rel="noopener noreferrer">${esc(p.text)}</a>` : esc(p.text)}</p>${p.image ? `<img class="pic" src="${img(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>
       <footer>
         ${p.network === 'breaking' ? `<span class="stats" title="${esc((p.outlets || []).join(', '))}">📰 ${(p.outlets || []).length} outlet${(p.outlets || []).length === 1 ? '' : 's'}</span>` : p.network === 'rss' ? '' : p.network === 'hn' || p.network === 'lobsters' ? `<span class="stats">▲ ${count(p.likes)} · 💬 ${count(p.replies)}</span>` : `<span class="stats">♥ ${count(p.likes)} · ↻ ${count(p.reposts)} · 💬 ${count(p.replies)}</span>`}
         <span class="spacer"></span>

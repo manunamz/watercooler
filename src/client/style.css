@@ -452,3 +452,7 @@ body.feed-open:has(.feed-rail.collapsed) #hud .log { bottom: 170px; }
 .agent-ui .tag .lens-badge { font-size: 12px; margin-left: -2px; }
 
 .panel .warn { display: block; color: #b5452a; font-weight: 700; margin-top: 2px; }
+
+/* a feed card whose post is a link to an article (Hacker News, Lobsters): its headline opens it */
+.post .body a.headline { color: inherit; text-decoration: none; }
+.post .body a.headline:hover { text-decoration: underline; }

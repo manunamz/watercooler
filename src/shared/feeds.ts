@@ -152,6 +152,8 @@ export function parseFeed(text: string, source: Pick<FeedSource, 'id' | 'name' |
       out.push({
         title, url: link.trim(), summary: source.signal ? '' : cleanText(desc), image: imageOf(el, desc),
         published: Date.parse(txt(el, 'pubDate', 'published', 'updated', 'dc:date')) || 0, rank, outlet, cats,
+        // RSS's <comments>: where it's discussed (Lobsters, Hacker News' own feeds), when that's somewhere else
+        ...(/^https?:\/\//.test(txt(el, 'comments')) && txt(el, 'comments').trim() !== link.trim() ? { comments: txt(el, 'comments').trim() } : {}),
       });
     });
   }

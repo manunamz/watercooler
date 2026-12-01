@@ -203,6 +203,9 @@ export class Newspaper {
 
   story(a: Article, size = 'm') {
     const url = esc(safeUrl(a.url));
+    // the headline opens the article; "Read at" opens it where it was found (an aggregator's own
+    // discussion page, such as Hacker News), when there is one
+    const readAt = a.discussion ? esc(safeUrl(a.discussion)) : url;
     const cov = a.coverage?.length > 1 ? ` · ${a.coverage.length} outlets` : '';
     const hn = a.points ? ` · ▲${a.points}${a.comments ? ` · <a href="${esc(safeUrl(a.comments))}" target="_blank" rel="noopener noreferrer">${a.commentCount || 0} comments</a>` : ''}` : '';
     return `<article class="story s-${size}" data-story="${esc(a.id)}">
@@ -210,7 +213,7 @@ export class Newspaper {
       <h3><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></h3>
       <div class="meta">${esc(a.source)}${a.published ? ` · ${ago(a.published)}` : ''}${cov}${hn}</div>
       ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
-      <div class="acts"><a href="${url}" target="_blank" rel="noopener noreferrer">Read at ${esc(a.source)} ↗</a><button data-bring="${esc(a.id)}" title="Bring it up at the cooler">💬 Bring it up</button></div>
+      <div class="acts"><a href="${readAt}" target="_blank" rel="noopener noreferrer">Read at ${esc(a.source)} ↗</a><button data-bring="${esc(a.id)}" title="Bring it up at the cooler">💬 Bring it up</button></div>
     </article>`;
   }
 
