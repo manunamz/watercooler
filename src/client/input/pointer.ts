@@ -43,13 +43,19 @@ export function installPointer(ctx: Ctx, view: View) {
     if (p) ctx.interactions.use(p, e);
   }
 
+  /** Aims at where the event happened (a tap on a touch screen has no move before it). */
+  function aimAt(e: PointerEvent) {
+    const rect = el.getBoundingClientRect();
+    pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+  }
+
   el.addEventListener('pointerdown', (e) => {
+    aimAt(e);
     drag = { x: e.clientX, y: e.clientY, moved: 0, id: e.pointerId };
     el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', (e) => {
-    const rect = el.getBoundingClientRect();
-    pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    aimAt(e);
     if (drag && ctx.mode() === 'play') {
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       drag.moved += Math.abs(dx) + Math.abs(dy);
@@ -58,6 +64,7 @@ export function installPointer(ctx: Ctx, view: View) {
     }
   });
   el.addEventListener('pointerup', (e) => {
+    aimAt(e);
     if (drag && drag.moved < 6) click(e);
     drag = null;
     try { el.releasePointerCapture(e.pointerId); } catch { /* fine */ }

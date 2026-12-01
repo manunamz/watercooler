@@ -23,8 +23,12 @@ export function installLinks(ctx: Ctx) {
   tip.className = 'link-tip';
   tip.hidden = true;
   document.body.appendChild(tip);
-  window.addEventListener('pointermove', (e) => { tip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`; });
+  const place = (e: PointerEvent) => { tip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 16}px)`; };
+  window.addEventListener('pointermove', place);
+  window.addEventListener('pointerdown', place);
   let hovered: THREE.Object3D | null = null;
+  // on a touch screen there's no pointing first: the first tap shows the label, the second opens it
+  let armed: THREE.Object3D | null = null;
 
   ctx.interactions.targets(() => ctx.rooms.current?.links ?? []);
   ctx.interactions.define<LinkHit>('link', {
@@ -32,10 +36,16 @@ export function installLinks(ctx: Ctx) {
     key: (h) => h.object,
     hover: (h) => {
       hovered = h?.object ?? null;
+      if (armed !== hovered) armed = null;
       tip.hidden = !h;
       if (h) tip.innerHTML = `<b>${h.link.label}</b><span>${h.link.hint || ''}</span>`;
     },
-    use: (h) => window.open(h.link.url, '_blank', 'noopener,noreferrer'),
+    use: (h, e) => {
+      const touch = (e as PointerEvent | undefined)?.pointerType && (e as PointerEvent).pointerType !== 'mouse';
+      if (touch && armed !== h.object) { armed = h.object; return; }
+      armed = null;
+      window.open(h.link.url, '_blank', 'noopener,noreferrer');
+    },
   });
 
   // a clickable prop gets an ink outline while you point at it
