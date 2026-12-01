@@ -197,7 +197,8 @@ async function rss(http: Http, src: SocialSource): Promise<Post[]> {
     network: 'rss',
     author: { name: it.source, handle: new URL(url).hostname.replace(/^www\./, ''), avatar: '' },
     text: it.summary ? `${it.title} — ${it.summary}` : it.title,
-    url: it.url, link: '', image: it.image || '',
+    // from a curation site: the card is the post there, and its headline opens the article
+    url: it.comments || it.url, link: it.comments ? it.url : '', image: it.image || '',
     createdAt: it.published || 0, likes: 0, reposts: 0, replies: 0,
   }));
 }

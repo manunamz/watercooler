@@ -105,6 +105,31 @@ function imageOf(el: XmlElement, desc: string) {
   return firstImg(desc);
 }
 
+// --- curation sites: the headline should open the article, "Read at" the post on the site ------------
+
+/** Sites whose feed items are posts about an article elsewhere. */
+const CURATORS = /(^|\.)(reddit\.com|techmeme\.com|slashdot\.org|metafilter\.com|tildes\.net|news\.ycombinator\.com|lobste\.rs)$/;
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+/**
+ * An item's article and where it's discussed. RSS's <comments> says so directly (Lobsters, Slashdot,
+ * hnrss.org); a curation site's own item links to its post, with the article inside: Reddit's
+ * "[link]", or the first link elsewhere (Techmeme and the like). Anything else is just the article.
+ */
+export function inContext(link: string, desc: string, comments = ''): { url: string; comments?: string } {
+  const host = hostOf(link);
+  // (an outlet's <comments> is its own article's comment section: that's not somewhere else)
+  if (/^https?:\/\//.test(comments) && hostOf(comments) !== host) return { url: link, comments };
+  if (!CURATORS.test(host)) return { url: link };
+  const hrefs = [...desc.matchAll(/<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)].map((m) => ({ href: m[1].replace(/&amp;/g, '&'), text: m[2] }));
+  const reddit = /(^|\.)reddit\.com$/.test(host);
+  const article = reddit
+    ? hrefs.find((h) => /\[link\]/i.test(h.text))?.href
+    : hrefs.find((h) => /^https?:\/\//.test(h.href) && !CURATORS.test(hostOf(h.href)) && hostOf(h.href) !== host)?.href;
+  // a post with no article (a Reddit self post, an Ask HN) is its own story
+  return article && hostOf(article) !== host && /^https?:\/\//.test(article) ? { url: article, comments: link } : { url: link };
+}
+
 // the JSON shapes read: Hacker News' Algolia API, and JSON Feed
 interface HnHit { url?: string; objectID: string; title: string; story_text?: string; created_at_i?: number; points?: number; num_comments?: number }
 interface JsonFeedItem { id: string; url?: string; external_url?: string; title?: string; summary?: string; content_text?: string; content_html?: string; image?: string; banner_image?: string; date_published?: string; date_modified?: string }
@@ -150,10 +175,9 @@ export function parseFeed(text: string, source: Pick<FeedSource, 'id' | 'name' |
       if (source.signal && srcEl) { outlet = srcEl.textContent!.trim(); title = title.replace(new RegExp(`\\s+-\\s+${outlet.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), ''); }
       const cats = Array.from(el.getElementsByTagName('category')).map((c) => c.textContent!.trim()).filter(Boolean);
       out.push({
-        title, url: link.trim(), summary: source.signal ? '' : cleanText(desc), image: imageOf(el, desc),
+        title, summary: source.signal ? '' : cleanText(desc), image: imageOf(el, desc),
         published: Date.parse(txt(el, 'pubDate', 'published', 'updated', 'dc:date')) || 0, rank, outlet, cats,
-        // RSS's <comments>: where it's discussed (Lobsters, Hacker News' own feeds), when that's somewhere else
-        ...(/^https?:\/\//.test(txt(el, 'comments')) && txt(el, 'comments').trim() !== link.trim() ? { comments: txt(el, 'comments').trim() } : {}),
+        ...inContext(link.trim(), desc, txt(el, 'comments').trim()),
       });
     });
   }
