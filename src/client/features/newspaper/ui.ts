@@ -1,5 +1,5 @@
-// The paper on top of the cooler, opened up: a front page and section pages
-// you can flip through; every story opens the original in a new tab.
+// The paper on top of the cooler, opened up: a front page and section pages you can flip through,
+// each a lead story across the page over a row of columns; every story opens the original in a new tab.
 
 import { editionMarkdown } from '../../../shared/markdown';
 import type { Audio } from '../../sound/audio';
@@ -210,10 +210,12 @@ export class Newspaper {
     const hn = a.points ? ` · ▲${a.points}${a.comments ? ` · <a href="${esc(safeUrl(a.comments))}" target="_blank" rel="noopener noreferrer">${a.commentCount || 0} comments</a>` : ''}` : '';
     return `<article class="story s-${size}" data-story="${esc(a.id)}">
       ${this.img(a, size === 'l' ? 'big' : '')}
-      <h3><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></h3>
-      <div class="meta">${esc(a.source)}${a.published ? ` · ${ago(a.published)}` : ''}${cov}${hn}</div>
-      ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
-      <div class="acts"><a href="${readAt}" target="_blank" rel="noopener noreferrer">Read at ${esc(a.source)} ↗</a><button data-bring="${esc(a.id)}" title="Bring it up at the cooler">💬 Bring it up</button></div>
+      <div class="text">
+        <h3><a href="${url}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></h3>
+        <div class="meta">${esc(a.source)}${a.published ? ` · ${ago(a.published)}` : ''}${cov}${hn}</div>
+        ${a.summary ? `<p>${esc(a.summary)}</p>` : ''}
+        <div class="acts"><a href="${readAt}" target="_blank" rel="noopener noreferrer">Read at ${esc(a.source)} ↗</a><button data-bring="${esc(a.id)}" title="Bring it up in the chat box, to add to before you say it">💬 Bring it up</button></div>
+      </div>
     </article>`;
   }
 
@@ -231,15 +233,11 @@ export class Newspaper {
           <div class="ear r">Free · refills too</div>
           <div class="dateline"><span>${esc(date)}</span><span>${esc(motto)}</span><span>${ed.articles.length} stories</span></div>
         </header>
-        <div class="front">
+        ${p.index.length ? `<nav class="inside"><b>Inside</b>${p.index.map((x) => `<button data-goto="${x.page}">${esc(x.section)} <span>p.${x.page + 1}</span></button>`).join('')}</nav>` : ''}
+        <div class="spread">
           <div class="lead">${this.story(p.lead, 'l')}</div>
-          <div class="cols">${p.seconds.map((a) => this.story(a, 'm')).join('')}</div>
-          <aside class="index">
-            <h4>Inside</h4>
-            <ul>${p.index.map((x) => `<li><button data-goto="${x.page}">${esc(x.section)} <span>p.${x.page + 1}</span></button></li>`).join('')}</ul>
-            <h4>Briefly</h4>
-            <ul class="briefs">${p.briefs.map((a) => `<li><a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></li>`).join('')}</ul>
-          </aside>
+          ${p.seconds.length ? `<div class="cols">${p.seconds.map((a) => this.story(a, 'm')).join('')}</div>` : ''}
+          ${p.briefs.length ? `<section class="briefly"><h4>Briefly</h4><ul class="briefs">${p.briefs.map((a) => `<li><a href="${esc(safeUrl(a.url))}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a></li>`).join('')}</ul></section>` : ''}
         </div>
         <footer class="folio">Page 1</footer>`;
     }
@@ -247,9 +245,9 @@ export class Newspaper {
     return `
       <header class="runhead"><span>${name}</span><span>${esc(date)}</span></header>
       <h2 class="section">${esc(p.section)}${p.cont ? ' <em>(continued)</em>' : ''}</h2>
-      <div class="secpage">
+      <div class="spread">
         <div class="lead">${this.story(first, 'l')}</div>
-        <div class="cols">${others.map((a) => this.story(a, 'm')).join('')}</div>
+        ${others.length ? `<div class="cols">${others.map((a) => this.story(a, 'm')).join('')}</div>` : ''}
       </div>
       <footer class="folio">Page ${n + 1}</footer>`;
   }
