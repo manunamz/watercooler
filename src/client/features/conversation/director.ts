@@ -392,14 +392,14 @@ export class Director {
       const ready = p.say.length > 0 && t - turn.activeAt! > (s.showThoughts && p.think ? 1.2 : 0.3);
       // a speaking coworker keeps thinking until their first sentence has a voice
       const voiced = !speaks(this, turn) || (turn.sents?.length && turn.sents[0].state !== 'synth');
-      // while the player holds a bubble to read it, nobody new starts talking and the text waits
+      // while the player holds a bubble to read it, whoever's talking carries on, but nobody new
+      // starts and this line stays up until it's let go
       const holding = !!this.bubbles.held;
       const go = ready && voiced && !(holding && a.thinking);
       if (go) {
         if (a.thinking) { a.thinking = false; a.speaking = true; turn.speakAt = t; }
-        // (held: a sentence already playing finishes, the next one waits)
-        if (speaks(this, turn)) { if (!holding || (turn.playing && !turn.playing.ended)) playSpeech(this, turn, t); }
-        else if (!holding) revealText(this, turn, dt);
+        if (speaks(this, turn)) playSpeech(this, turn, t);
+        else revealText(this, turn, dt);
         const shown = Math.floor(turn.revealed);
         if (shown !== turn.shown) { turn.shown = shown; this.bubbles.speech(a, p.say.slice(0, shown), { captions: !speaks(this, turn) || s.captions }); }
         // listeners react halfway through, again at the end

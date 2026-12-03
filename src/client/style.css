@@ -59,7 +59,7 @@ kbd { display: inline-block; min-width: 22px; text-align: center; font: 900 0.85
 /* speech: a cream card with an ink outline that runs unbroken down its tail */
 .agent-ui .speech.on { pointer-events: auto; }
 .agent-ui .speech.held { outline: 3px dashed var(--accent); outline-offset: 3px; }
-.agent-ui .speech.held .text::after { content: ' ⏸'; font-size: 12px; opacity: 0.6; }
+.agent-ui .speech.held .text::after { content: ' 📌'; font-size: 12px; opacity: 0.6; }
 .agent-ui .speech { background: var(--paper); color: var(--ink); padding: 9px 14px; border: var(--border); border-radius: 18px; font: 700 15px/1.35 var(--ui); box-shadow: var(--shadow); max-width: 100%; margin-bottom: 4px; }
 .agent-ui .speech::before, .agent-ui .speech::after { content: ''; position: absolute; left: 50%; border-style: solid; border-color: transparent; border-bottom: 0; }
 .agent-ui .speech::before { bottom: -15px; margin-left: -12px; border-width: 13px 12px 0; border-top-color: var(--ink); }

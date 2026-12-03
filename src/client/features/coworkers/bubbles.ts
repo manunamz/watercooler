@@ -31,7 +31,7 @@ export class Bubbles {
   onTag?: (c: Character, stack: boolean) => void;
   /**
    * A speech bubble the player is reading: the mouse is over it (or, on a touch screen, it was
-   * tapped). While one is held no bubble fades and the conversation waits (see Director.update).
+   * tapped). While one is held no bubble fades, and whoever is talking finishes but nobody new starts (see Director.update).
    */
   held: Character | null = null;
 
