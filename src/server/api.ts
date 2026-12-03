@@ -5,10 +5,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
+import { articleText } from './article.js';
 
 export const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Watercooler/0.1';
 const MAX_HTML = 700_000;
 const MAX_IMG = 8_000_000;
+// a story's whole page: news pages carry a lot of markup before and around the story
+const MAX_ARTICLE_HTML = 3_000_000;
 
 /** A small cache that drops the least recently used entry, and anything past its time. */
 class Lru<V> {
@@ -40,6 +43,7 @@ export interface PageMeta {
 const feedCache = new Lru<string>(120);
 const metaCache = new Lru<PageMeta>(2000);
 const imgCache = new Lru<{ type: string; body: Buffer }>(300);
+const articleCache = new Lru<string>(300);
 
 function httpUrl(raw: unknown) {
   try {
@@ -137,6 +141,21 @@ async function handleMeta(u: URL, res: ServerResponse) {
   send(res, 200, meta);
 }
 
+// what a story says, for the coworkers to read (see article.ts)
+async function handleArticle(u: URL, res: ServerResponse) {
+  const key = u.href;
+  let text = articleCache.get(key);
+  if (text === undefined) {
+    try {
+      const r = await fetchWithTimeout(u, { headers: { 'user-agent': UA, accept: 'text/html,*/*' } }, 9_000);
+      const type = r.headers.get('content-type') || '';
+      text = r.ok && /html|xml/.test(type) ? articleText((await readCapped(r, MAX_ARTICLE_HTML)).toString('utf8')) : '';
+    } catch { text = ''; }
+    articleCache.set(key, text, 3 * 3600_000);
+  }
+  send(res, 200, { text });
+}
+
 // pictures only: an SVG (or anything else) could run script from this page's own address
 const RASTER = /^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)\b/i;
 
@@ -229,6 +248,7 @@ export function apiMiddleware() {
       if (!target) return send(res, 400, { error: 'missing or bad url' });
       if (url.pathname === '/api/feed') return await handleFeed(target, res);
       if (url.pathname === '/api/meta') return await handleMeta(target, res);
+      if (url.pathname === '/api/article') return await handleArticle(target, res);
       if (url.pathname === '/api/img') return await handleImg(target, res);
       send(res, 404, { error: 'not found' });
     } catch (e) {

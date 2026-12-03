@@ -1,8 +1,9 @@
-// What a coworker is asked: who they are, where they're standing, the day's headlines, the
-// conversation so far and whose turn it is, in the FEEL / THINK / SAY format, and how a reply is read.
+// What a coworker is asked: who they are, where they're standing, the day's headlines, the story on
+// the table (read in full, when it could be), the conversation so far and whose turn it is, in the FEEL / THINK / SAY format, and how a reply is read.
 
 import { EMOTION_NAMES, normalizeEmotion } from '../../../shared/emotions';
 import type { Character } from '../coworkers/character';
+import type { Article } from '../../../shared/types';
 import type { Director } from './director';
 import type { Reply, Turn } from './turn';
 import { describeLenses, describeTraits } from '../../../shared/personality';
@@ -42,7 +43,15 @@ export function headlines(d: Director, agent: Character) {
   return out;
 }
 
-export function buildPrompt(d: Director, turn: Turn) {
+/** The story on the table (or the article a post on the table links to), which they've read in full. */
+function reading(topic: Article | null | undefined, text: string) {
+  if (!topic || !text) return '';
+  const what = topic.post ? `The post on the table links to an article, which you clicked through and read in full` : `The story on the table right now, which you read in full this morning: "${topic.title}" (${topic.source})`;
+  return `${what}. Here's the article:\n"""\n${text}\n"""\nYou know what it says, so you can bring up its details, quotes and numbers, but talk about it like a person who read it, not like you're reading it out.`;
+}
+
+/** What a coworker is told for `turn`, with `story`: the text of the story on the table, if it could be read. */
+export function buildPrompt(d: Director, turn: Turn, story = '') {
   const a = turn.agent, s = d.s;
   const others = d.agents.filter((x) => x !== a).map((x) => `${x.spec.name} (${x.spec.role || 'coworker'})`);
   const player = s.playerName || 'You';
@@ -53,8 +62,9 @@ export function buildPrompt(d: Director, turn: Turn) {
     describeLenses(a.spec.lenses),
     `You're standing around the office water cooler making small talk about today's news with ${others.length ? `${others.join(', ')} and ` : ''}${player}, a coworker.`,
     d.ctx.rooms.current?.flavor || '',
-    'Talk like a real person at work: short, casual, specific, a bit of personality. Have genuine opinions that fit your character, and feel free to disagree, tease, ask questions, or change your mind. Be a decent coworker. Only claim facts that are in the headlines or that are common knowledge; if you don’t know details, say so like a person would. No emojis, no markdown, no stage directions, never mention being an AI.',
+    'Talk like a real person at work: short, casual, specific, a bit of personality. Have genuine opinions that fit your character, and feel free to disagree, tease, ask questions, or change your mind. Be a decent coworker. Only claim facts that are in the headlines, the article you read, or common knowledge; if you don’t know details, say so like a person would. No emojis, no markdown, no stage directions, never mention being an AI.',
     headlines(d, a),
+    reading(turn.topic || d.topic, story),
     FORMAT,
   ].filter(Boolean).join('\n\n');
 

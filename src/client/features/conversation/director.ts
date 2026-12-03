@@ -12,6 +12,7 @@ import type { Article, Edition, Provider, Settings } from '../../../shared/types
 import type { Speech } from '../speech/speech';
 import type { Bubbles } from '../coworkers/bubbles';
 import { buildPrompt, parseReply } from './prompts';
+import { readFor } from './reading';
 import { pick, rand, type DirectorUi, type LogEntry, type Turn, type TurnKind } from './turn';
 import { playSpeech, pumpSentences, revealText, speaks } from './voice';
 import { updateGaze, type GazeTarget } from './gaze';
@@ -301,7 +302,10 @@ export class Director {
     if ((turn.kind === 'newtopic') && !turn.topic) turn.topic = this.topic;
     const { provider, model } = this.provider(turn.agent);
     turn.abort = new AbortController();
-    const { system, prompt } = buildPrompt(this, turn);
+    // the story on the table, read in full (only a model can use it; the demo lines don't)
+    const story = provider.type === 'mock' || turn.kind === 'event' ? '' : await readFor(turn.topic || this.topic);
+    if (turn.abort.signal.aborted) return;
+    const { system, prompt } = buildPrompt(this, turn, story);
     const mockText = () => mockReply({
       persona: turn.agent.spec, kind: turn.kind, topic: turn.topic || this.topic, lastLine: this.history[this.history.length - 1],
       player: this.s.playerName || 'you', label: turn.label, fine: this.ctx.rooms.id === 'fine',
