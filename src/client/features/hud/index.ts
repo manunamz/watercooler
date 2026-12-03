@@ -16,8 +16,10 @@ export function installHud(ctx: Ctx, parts: Pick<Parts, 'conversation' | 'speech
     onMic: () => parts.speech.toggleListen(),
     onPaper: () => parts.newspaper.open(),
     onSettings: (tab) => parts.settings.open(tab),
-    onMute: (m) => ctx.audio.setMuted(m),
+    onMute: (m) => { ctx.audio.setMuted(m); s.audio.muted = m; ctx.save(); },
   });
+  // muted last time, muted now
+  if (s.audio.muted) { hud.setMuted(true); ctx.audio.setMuted(true); }
   // news mentions in the log link to the story in the paper
   hud.articles = () => parts.news.edition()?.articles || [];
   hud.onStory = (id) => parts.newspaper.openStory(id);

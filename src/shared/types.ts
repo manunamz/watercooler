@@ -228,6 +228,8 @@ export interface AudioSettings {
   ambience: number;
   music: number;
   voiceVol: number;
+  /** The mute button (M). */
+  muted?: boolean;
 }
 
 export type SkinId = 'office' | 'sf' | 'fine';

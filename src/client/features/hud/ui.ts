@@ -81,7 +81,7 @@ export class Hud {
       if (t.hasAttribute('data-settings')) onSettings();
       if (t.hasAttribute('data-connect')) onSettings('providers');
       if (t.hasAttribute('data-dismiss')) { root.querySelector<HTMLElement>('.demo-hint')!.hidden = true; this.hintDismissed = true; }
-      if (t.hasAttribute('data-mute')) { this.muted = !this.muted; t.textContent = this.muted ? '🔇' : '🔊'; onMute(this.muted); }
+      if (t.hasAttribute('data-mute')) { this.setMuted(!this.muted); onMute(!!this.muted); }
       if (t.hasAttribute('data-mic')) onMic();
       if (t.dataset.chip) { onSend(t.dataset.chip); }
     });
@@ -143,6 +143,8 @@ export class Hud {
     if (!tags.some((t) => t.toLowerCase() === tag.toLowerCase())) tags.push(tag);
     this.prefill(`${tags.join(' ')} ${rest}`);
   }
+
+  setMuted(m: boolean) { this.muted = m; this.root.querySelector('[data-mute]')!.textContent = m ? '🔇' : '🔊'; }
 
   prefill(text: string) { this.input.value = text; this.input.focus(); this.input.setSelectionRange(text.length, text.length); }
   focusInput() { this.input.focus(); }

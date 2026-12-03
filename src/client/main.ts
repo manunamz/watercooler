@@ -19,7 +19,7 @@ import { installSpeech } from './features/speech';
 import { installTitle } from './features/title';
 import { installKeyboard } from './input/keyboard';
 import { installPointer } from './input/pointer';
-import { loadSettings } from './settings';
+import { loadSettings, saveSettings } from './settings';
 
 declare global {
   interface Window {
@@ -29,6 +29,8 @@ declare global {
 }
 
 const settings = loadSettings();
+// written straight back, so a first visit's dice (the coworkers' looks) are kept even before anything's changed
+saveSettings(settings);
 
 function webglOk() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
