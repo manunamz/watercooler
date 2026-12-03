@@ -12,7 +12,7 @@ import type { Article, Edition, Provider, Settings } from '../../../shared/types
 import type { Speech } from '../speech/speech';
 import type { Bubbles } from '../coworkers/bubbles';
 import { buildPrompt, parseReply } from './prompts';
-import { readFor } from './reading';
+import { read, readFor } from './reading';
 import { pick, rand, type DirectorUi, type LogEntry, type Turn, type TurnKind } from './turn';
 import { playSpeech, pumpSentences, revealText, speaks } from './voice';
 import { updateGaze, type GazeTarget } from './gaze';
@@ -46,6 +46,8 @@ export class Director {
   edition: Edition | null;
   /** The story (or post) on the table. */
   topic: Article | null;
+  /** A story or post you're bringing up: in the chat box, and the topic once you send it. */
+  staged: Article | null;
   discussed: Set<string>;
   idleT: number;
   idleLimit: number;
@@ -68,6 +70,7 @@ export class Director {
     this.active = null;
     this.edition = null;
     this.topic = null;
+    this.staged = null;
     this.discussed = new Set();
     this.idleT = 0; this.idleLimit = rand(24, 40); this.idleRun = 0;
     this.paused = false;
@@ -150,6 +153,9 @@ export class Director {
     this.ui.addLine(entry);
     this.idleT = 0; this.idleRun = 0;
     this.maybeSwitchTopic(text);
+    // a story you brought up is the topic, as long as what you sent still has its headline
+    if (this.staged && text.includes(this.staged.title)) { this.topic = this.staged; this.discussed.add(this.staged.id); }
+    this.staged = null;
     for (const a of this.agents) {
       const r = reactTo(text, a.spec.temperament);
       setTimeout(() => a.react(r.emotion, r.intensity * 0.8, 2.5), rand(150, 900));
@@ -160,18 +166,21 @@ export class Director {
   /** Social posts from the feed rail (as topics: postTopic in src/shared/social.ts). */
   setSocial(topics: Article[]) { this.social = topics || []; }
 
-  /** The player brings up a post from the feed rail. */
+  /** The player brings up a post from the feed rail: it goes in the chat box, to add to before sending. */
   bringUpPost(t: Article) {
-    this.topic = t;
-    this.discussed.add(t.id);
     const p = t.post!;
-    this.playerSays(`Did you see this ${p.network === 'rss' ? 'post' : `post on ${NETWORKS[p.network].name}`} from ${p.author.name}? “${t.title}”`);
+    this.stage(t, `Did you see this ${p.network === 'rss' ? 'post' : `post on ${NETWORKS[p.network].name}`} from ${p.author.name}? “${t.title}”`);
   }
 
+  /** The player brings up a story from the paper: it goes in the chat box, to add to before sending. */
   bringUp(article: Article) {
-    this.topic = article;
-    this.discussed.add(article.id);
-    this.playerSays(`Did you all see this one? “${article.title}”${article.source ? ` (${article.source})` : ''}`);
+    this.stage(article, `Did you all see this one? “${article.title}”${article.source ? ` (${article.source})` : ''}`);
+  }
+
+  stage(t: Article, text: string) {
+    this.staged = t;
+    read(t); // they start reading it now, so it's read by the time you've sent it
+    this.ui.prefill?.(`${text} `);
   }
 
   /** Click talks to one coworker (replacing whoever you'd picked); shift+click adds them to the list. */

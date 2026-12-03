@@ -95,7 +95,7 @@ export class Newspaper {
           <button class="turn prev" data-prev aria-label="Previous page"><span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
           <button class="turn next" data-next aria-label="Next page"><span><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
         </div>
-        <div class="paper-hint">← → to turn pages · click a headline to read it · 💬 to bring it up at the cooler</div>
+        <div class="paper-hint">← → to turn pages · click a headline to read it · 💬 to bring it up in the chat</div>
       </div>`;
     this.sheet = root.querySelector<HTMLElement>('.sheet')!;
     this.stage = root.querySelector<HTMLElement>('.paper-stage')!;
