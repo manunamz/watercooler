@@ -1,6 +1,7 @@
 /**
  * The title screen over the orbiting room: pick a room, open Settings, or clock in. Clocking in
  * starts the sound, hands the controls to the player and tells everyone (`start` on ctx.events).
+ * After the first time, later visits skip it and clock straight in (Settings → Game, or ?title).
  */
 import type { SkinId } from '../../../shared/types';
 import type { Ctx } from '../../core/context';
@@ -33,6 +34,8 @@ export function installTitle(ctx: Ctx, parts: Pick<Parts, 'settings'>) {
   function start() {
     ctx.audio.unlock();
     ctx.audio.setAmbience(ctx.rooms.current!.ambience);
+    // clocked in once, clocked in from now on (Settings → Game turns it off)
+    if (!s.autoClockIn) { s.autoClockIn = true; ctx.save(); }
     title.classList.add('gone');
     setTimeout(() => title.remove(), 900);
     ctx.play();
@@ -50,6 +53,16 @@ export function installTitle(ctx: Ctx, parts: Pick<Parts, 'settings'>) {
     if (t.hasAttribute('data-title-settings')) parts.settings.panel.open('agents');
     if (t.hasAttribute('data-start')) start();
   });
+
+  // back again: straight into the room you were last in. ?title brings the title screen back for a visit.
+  if (s.autoClockIn && !new URLSearchParams(location.search).has('title')) {
+    title.hidden = true;
+    // once everything's installed (parts installed after this one hear `start` too)
+    setTimeout(start, 0);
+    // the browser keeps sound off until you touch the page
+    const wake = () => { ctx.audio.unlock(); ctx.audio.setAmbience(ctx.rooms.current!.ambience); };
+    for (const ev of ['pointerdown', 'keydown'] as const) addEventListener(ev, wake, { once: true, capture: true });
+  }
 
   return { status };
 }

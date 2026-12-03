@@ -34,6 +34,7 @@ Set `VITE_REPO_URL` in the site's environment to the GitHub repo for the note's 
 
 ## Playing
 
+- After your first clock-in, later visits go straight into the office you were last in. To get the title screen back, untick it in Settings → Game, or open the page with `?title`.
 - Drag (or arrow keys / WASD) to look around, scroll to zoom.
 - Type and press Enter, or click 🎤 / hold <kbd>V</kbd> to talk. `@Name` talks to someone, several `@Name`s talk to each of them, and `@all` gets everyone answering. Clicking a coworker (or their name tag) points your message at them; shift+click adds them to who you're talking to.
 - Click the newspaper on the cooler (or press <kbd>N</kbd>) to read it. ← → turn pages, headlines open the original article in a new tab, and 💬 puts a story in the chat box, to add your own take before you send it. Coworkers on a model read the story they're talking about in full (through the local server; stories behind a paywall fall back to the headline and summary).

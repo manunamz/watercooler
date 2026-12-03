@@ -408,6 +408,7 @@ export class SettingsPanel {
       <h4>Office</h4>
       <div class="skins">${ROOMS.map(({ id: k, ...v }) => `<button class="skin ${s.skin === k ? 'on' : ''}" data-act="skin" data-v="${k}"><span class="sw sw-${k}"></span><b>${esc(v.name)}</b><span>${esc(v.blurb)}</span></button>`).join('')}</div>
       <div class="row"><span class="lbl">Time of day</span><div class="seg">${['live', 'dawn', 'day', 'golden', 'dusk', 'night'].map((p) => `<button data-set-g="sfPhase" data-v="${p}" class="${s.sfPhase === p ? 'on' : ''}">${p === 'live' ? 'Your clock' : p}</button>`).join('')}</div></div>
+      <div class="row"><label class="check"><input type="checkbox" data-gb="autoClockIn" ${s.autoClockIn ? 'checked' : ''}> Go straight in on later visits (no title screen)</label></div>
       <div class="row"><span class="lbl">Office pet <span class="muted small">(SF)</span></span><div class="seg">${([['corgi', '🐕 Corgi'], ['cat', '🐈 Cat']] as const).map(([p, label]) => `<button data-set-g="pet" data-v="${p}" class="${(s.pet || 'corgi') === p ? 'on' : ''}">${label}</button>`).join('')}</div></div>
       <h4>Conversation</h4>
       <div class="row wrap">

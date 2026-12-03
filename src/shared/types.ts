@@ -269,6 +269,8 @@ export interface Settings {
   showEmotions: boolean;
   idleBanter: boolean;
   autoFocus: boolean;
+  /** Go straight into the office on later visits, skipping the title screen: set by clocking in. */
+  autoClockIn?: boolean;
   audio: AudioSettings;
   providers: Provider[];
   agents: AgentSpec[];
