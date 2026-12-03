@@ -48,6 +48,7 @@ export function defaults(): Settings {
     agents: ['dana', 'priya', 'marcus'].map((k, i) => agentFromPersona(k, i)),
     news: { preset: 'us', sources: presetSources('us'), count: 24, refreshMins: 45, ranker: 'consensus', clusterer: 'keywords' },
     social: defaultSocial(),
+    search: { engine: 'off' },
   };
 }
 
@@ -56,7 +57,7 @@ export function loadSettings(): Settings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || 'null') as Partial<Settings> | null;
     if (!raw) return d;
-    const s: Settings = { ...d, ...raw, audio: { ...d.audio, ...raw.audio }, news: { ...d.news, ...raw.news }, social: { ...d.social, ...raw.social } };
+    const s: Settings = { ...d, ...raw, audio: { ...d.audio, ...raw.audio }, news: { ...d.news, ...raw.news }, social: { ...d.social, ...raw.social }, search: { ...d.search, ...raw.search } };
     if (!s.providers.some((p) => p.id === 'demo')) s.providers.unshift({ ...DEMO_PROVIDER });
     s.agents = (s.agents || []).slice(0, 6).map((a) => ({ ...agentFromPersona(a.persona || 'dana'), ...a }));
     if (!s.agents.length) s.agents = d.agents;

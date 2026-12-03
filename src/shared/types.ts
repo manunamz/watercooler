@@ -241,6 +241,14 @@ export type Pet = 'corgi' | 'cat';
 export type SfPhase = 'live' | 'dawn' | 'day' | 'golden' | 'dusk' | 'night';
 
 /** Everything in Settings, as saved under `watercooler.settings.v1`. */
+/** Looking things up (src/shared/search.ts). */
+export interface SearchSettings {
+  engine: 'off' | 'wikipedia' | 'brave' | 'searxng';
+  braveKey?: string;
+  /** A SearXNG instance's address. */
+  searxUrl?: string;
+}
+
 export interface Settings {
   version: number;
   playerName: string;
@@ -266,6 +274,8 @@ export interface Settings {
   agents: AgentSpec[];
   news: NewsSettings;
   social: SocialSettings;
+  /** Whether coworkers may look up what you bring up that they don't know, and where. */
+  search: SearchSettings;
   /** How often a coworker brings up a social post instead of a story. Not in the panel; 0.3 unless set. */
   socialChance?: number;
 }

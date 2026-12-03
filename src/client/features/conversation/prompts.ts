@@ -27,6 +27,26 @@ export function parseReply(raw: string): Reply {
   return out;
 }
 
+/**
+ * Whether a reply streaming in is a request to look something up (see LOOK_UP): 'wait' until it's
+ * clear, then 'no', or 'yes' with the query. `done`: the reply's all in.
+ */
+export function lookupQuery(raw: string, done: boolean): { state: 'wait' | 'no' | 'yes'; q?: string } {
+  const text = raw.replace(/<think>[\s\S]*?<\/think>/gi, '');
+  if (/<think>/i.test(text)) return done ? { state: 'no' } : { state: 'wait' };
+  const t = text.replace(/^[\s`*"]+/, '');
+  if (!t) return done ? { state: 'no' } : { state: 'wait' };
+  const m = t.match(/^SEARCH[^\S\n]*:[^\S\n]*([^\n]*)(\n)?/i);
+  if (m) {
+    if (!m[2] && !done) return { state: 'wait' };
+    const q = m[1].replace(/^[\s<"“'*`]+|[\s>"”'*`]+$/g, '');
+    return q ? { state: 'yes', q } : { state: 'no' };
+  }
+  // the start of "SEARCH:" still coming in
+  if (!done && t.length < 7 && 'SEARCH:'.startsWith(t.toUpperCase())) return { state: 'wait' };
+  return { state: 'no' };
+}
+
 export function headlines(d: Director, agent: Character) {
   if (!d.edition) return 'You haven’t looked at the news yet today.';
   const lines = d.edition.articles.slice(0, 12).map((a, i) => {
@@ -50,8 +70,19 @@ function reading(topic: Article | null | undefined, text: string) {
   return `${what}. Here's the article:\n"""\n${text}\n"""\nYou know what it says, so you can bring up its details, quotes and numbers, but talk about it like a person who read it, not like you're reading it out.`;
 }
 
-/** What a coworker is told for `turn`, with `story`: the text of the story on the table, if it could be read. */
-export function buildPrompt(d: Director, turn: Turn, story = '') {
+/** What's been looked up so far, for everyone to know. */
+function lookups(d: Director) {
+  return d.lookups.length ? `What's been looked up during this conversation (everyone saw it):\n${d.lookups.map((l) => `${l.by}: ${l.text}`).join('\n\n')}` : '';
+}
+
+/** The way out of the format when they may look something up first (see lookupQuery). */
+const LOOK_UP = (player: string) => `If ${player} just brought up something specific you don't recognize (a person, a thing, an event) that isn't in the headlines, the article or anything said so far, you can look it up on your phone before answering: reply with only the line "SEARCH: <a short search query>" and nothing else, and you'll answer once you've seen the results. If you know enough already, just answer.`;
+
+/**
+ * What a coworker is told for `turn`, with `story`: the text of the story on the table, if it could be
+ * read; `lookUp`: whether they may look something up first.
+ */
+export function buildPrompt(d: Director, turn: Turn, story = '', lookUp = false) {
   const a = turn.agent, s = d.s;
   const others = d.agents.filter((x) => x !== a).map((x) => `${x.spec.name} (${x.spec.role || 'coworker'})`);
   const player = s.playerName || 'You';
@@ -65,6 +96,7 @@ export function buildPrompt(d: Director, turn: Turn, story = '') {
     'Talk like a real person at work: short, casual, specific, a bit of personality. Have genuine opinions that fit your character, and feel free to disagree, tease, ask questions, or change your mind. Be a decent coworker. Only claim facts that are in the headlines, the article you read, or common knowledge; if you don’t know details, say so like a person would. No emojis, no markdown, no stage directions, never mention being an AI.',
     headlines(d, a),
     reading(turn.topic || d.topic, story),
+    lookups(d),
     FORMAT,
   ].filter(Boolean).join('\n\n');
 
@@ -83,6 +115,6 @@ export function buildPrompt(d: Director, turn: Turn, story = '') {
     case 'answer': ask = `${player} asked ${groupLabel(turn.group!, a)}, and ${prev?.name || 'someone'} just answered. Now give ${player} your own answer: you can build on or disagree with what's been said, but don't repeat it.`; break;
     default: ask = `${prev?.name || player} just spoke. Respond, mostly to ${player}, in character.${turn.group ? ` ${player} was asking ${groupLabel(turn.group, a)}, so others will answer too; just give yours.` : ''}`;
   }
-  const prompt = `${recent ? `The conversation so far:\n${recent}\n\n` : 'Nobody has said anything yet.\n\n'}It's your turn, ${a.spec.name}. ${ask}\n\n${FORMAT}`;
+  const prompt = `${recent ? `The conversation so far:\n${recent}\n\n` : 'Nobody has said anything yet.\n\n'}It's your turn, ${a.spec.name}. ${ask}\n\n${FORMAT}${lookUp ? `\n\n${LOOK_UP(player)}` : ''}`;
   return { system, prompt };
 }

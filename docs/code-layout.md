@@ -33,7 +33,7 @@ They're in `core/registry.ts`, and each is a field of `ctx`. Every registration 
 - **`features/<name>/`** is the home of a feature. `index.ts` has its `install<Name>(ctx, parts)`, and beside it is whatever it needs: `world.ts` (its 3D things), `ui.ts` (its window or panel), `sound.ts` (its sound recipes). `tests/client-structure.test.ts` checks `main.ts` calls every feature's install function once.
   - `cooler`: the water cooler, the front page on top (`paper.ts`), what turns up in the jug (`surprises.ts`), the glug and the pour.
   - `coworkers`: the beans round the cooler (`character.ts`, their looks in `look.ts`) and their bubbles and name tags (`bubbles.ts`).
-  - `conversation`: the director (who talks next), what they're asked (`prompts.ts`), reading the story on the table (`reading.ts`), how a line is said (`voice.ts`), where everyone looks (`gaze.ts`), the demo lines (`mock.ts`).
+  - `conversation`: the director (who talks next), what they're asked (`prompts.ts`), reading the story on the table (`reading.ts`), looking things up (`lookup.ts`), how a line is said (`voice.ts`), where everyone looks (`gaze.ts`), the demo lines (`mock.ts`).
   - `newspaper`, `news` (fetching today's paper, `edition.ts`), `social` (the feed rail), `speech` (Kokoro and Whisper in a worker, the mic), `settings` (the panel), `hud`, `title`, and `links` (props that open a page).
 - **`core/`** is the game's own parts that aren't a feature: the renderer and scene (`scene.ts`), the frame loop (`loop.ts`), the view (`view.ts`), and the rooms (`rooms.ts`).
 - **`input/`** is the keyboard (`keyboard.ts`, which hands every press to `ctx.keys`) and the pointer (`pointer.ts`: dragging, the wheel, and what's under the pointer).
@@ -54,7 +54,7 @@ A room (Agent Office calls them maps) is an entry in `ROOMS` in `core/rooms.ts`:
 
 ## Shared
 
-Pure code and types the page and the server both use: `types.ts` (the settings, the paper, the feed), the news (`feeds.ts`, `rank.ts`, `mentions.ts`, `markdown.ts`), the social sources (`social.ts`), the providers' request shapes (`providers.ts`), the personas and the emotions. It loads no three.js, no DOM and nothing of either side; where it needs the network (`http.ts`), XML or HTML entities, the page and the server each hand it theirs. `tests/client-structure.test.ts` checks, and the server's typecheck (no DOM library) does too. Shared modules name their imports as Node does, with `.js` for `.ts`.
+Pure code and types the page and the server both use: `types.ts` (the settings, the paper, the feed), the news (`feeds.ts`, `rank.ts`, `mentions.ts`, `markdown.ts`), the social sources (`social.ts`), the providers' request shapes (`providers.ts`), web search (`search.ts`), the personas and the emotions. It loads no three.js, no DOM and nothing of either side; where it needs the network (`http.ts`), XML or HTML entities, the page and the server each hand it theirs. `tests/client-structure.test.ts` checks, and the server's typecheck (no DOM library) does too. Shared modules name their imports as Node does, with `.js` for `.ts`.
 
 ## Adding a feature
 

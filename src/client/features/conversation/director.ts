@@ -11,7 +11,8 @@ import type { Cooler } from '../cooler/world';
 import type { Article, Edition, Provider, Settings } from '../../../shared/types';
 import type { Speech } from '../speech/speech';
 import type { Bubbles } from '../coworkers/bubbles';
-import { buildPrompt, parseReply } from './prompts';
+import { buildPrompt, lookupQuery, parseReply } from './prompts';
+import { lookUp, mayLookUp } from './lookup';
 import { read, readFor } from './reading';
 import { pick, rand, type DirectorUi, type LogEntry, type Turn, type TurnKind } from './turn';
 import { playSpeech, pumpSentences, revealText, speaks } from './voice';
@@ -46,6 +47,9 @@ export class Director {
   edition: Edition | null;
   /** The story (or post) on the table. */
   topic: Article | null;
+  /** What's been looked up this conversation (lookup.ts), and the last line of yours it was for. */
+  lookups: { by: string; q: string; text: string }[];
+  searchedFor: number;
   /** A story or post you're bringing up: in the chat box, and the topic once you send it. */
   staged: Article | null;
   discussed: Set<string>;
@@ -71,6 +75,8 @@ export class Director {
     this.edition = null;
     this.topic = null;
     this.staged = null;
+    this.lookups = [];
+    this.searchedFor = -1;
     this.discussed = new Set();
     this.idleT = 0; this.idleLimit = rand(24, 40); this.idleRun = 0;
     this.paused = false;
@@ -303,7 +309,7 @@ export class Director {
     this.active = null;
   }
 
-  cancelAll() { this.interrupt(); this.history = []; this.started = false; }
+  cancelAll() { this.interrupt(); this.history = []; this.lookups = []; this.searchedFor = -1; this.started = false; }
 
   // --- generation -------------------------------------------------------------
   async generate(turn: Turn) {
@@ -314,17 +320,43 @@ export class Director {
     // the story on the table, read in full (only a model can use it; the demo lines don't)
     const story = provider.type === 'mock' || turn.kind === 'event' ? '' : await readFor(turn.topic || this.topic);
     if (turn.abort.signal.aborted) return;
-    const { system, prompt } = buildPrompt(this, turn, story);
     const mockText = () => mockReply({
       persona: turn.agent.spec, kind: turn.kind, topic: turn.topic || this.topic, lastLine: this.history[this.history.length - 1],
       player: this.s.playerName || 'you', label: turn.label, fine: this.ctx.rooms.id === 'fine',
     });
-    try {
-      const stream = provider.type === 'mock' ? streamMock(mockText(), turn.abort.signal) : streamChat(provider, model, { system, prompt, signal: turn.abort.signal, temperature: 0.95 });
+    /** Streams the reply in; with `lookUp`, stops at a "SEARCH:" line instead and hands back its query. */
+    const run = async (lookUp: boolean): Promise<string | null> => {
+      const { system, prompt } = buildPrompt(this, turn, story, lookUp);
+      // its own signal, so a lookup can stop this stream without stopping the turn
+      const ctl = new AbortController();
+      turn.abort!.signal.addEventListener('abort', () => ctl.abort(), { once: true });
+      const stream = provider.type === 'mock' ? streamMock(mockText(), ctl.signal) : streamChat(provider, model, { system, prompt, signal: ctl.signal, temperature: 0.95 });
+      let deciding = lookUp;
       for await (const piece of stream) {
         turn.raw += piece;
+        if (deciding) {
+          const d = lookupQuery(turn.raw, false);
+          if (d.state === 'wait') continue;
+          deciding = false;
+          if (d.state === 'yes') { ctl.abort(); return d.q!; }
+        }
         turn.parsed = parseReply(turn.raw);
         if (speaks(this, turn)) pumpSentences(this, turn);
+      }
+      if (deciding) {
+        const d = lookupQuery(turn.raw, true);
+        if (d.state === 'yes') return d.q!;
+        turn.parsed = parseReply(turn.raw);
+      }
+      return null;
+    };
+    try {
+      const q = await run(provider.type !== 'mock' && mayLookUp(this, turn));
+      if (q) {
+        turn.raw = ''; turn.parsed = null;
+        await lookUp(this, turn, q);
+        if (turn.abort.signal.aborted) return;
+        await run(false);
       }
       if (!turn.parsed?.say && turn.raw && !turn.parsed?.sawMarkers) turn.parsed = { ...parseReply(turn.raw), say: turn.raw.trim() };
       if (!turn.parsed?.say) throw new Error('empty reply');

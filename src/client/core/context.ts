@@ -22,7 +22,7 @@ export type Mode = 'title' | 'play';
 export type SettingsChange =
   | 'close' | 'agents' | 'agents-names' | 'agents-soft' | 'providers' | 'news' | 'social' | 'skin'
   | 'sfPhase' | 'pet' | 'quality' | 'audio' | 'playerMode' | 'ttsEngine' | 'sttEngine' | 'player' | 'display'
-  | 'refresh-news' | 'preview' | 'reset';
+  | 'refresh-news' | 'preview' | 'reset' | 'search';
 
 export type Changes = { [K in SettingsChange]: AgentSpec | undefined };
 

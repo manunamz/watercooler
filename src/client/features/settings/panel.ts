@@ -5,6 +5,7 @@ import { LIBRARY, PRESETS, SECTION_NAMES, presetSources } from '../../../shared/
 import { CLUSTERERS, CUSTOM_EXAMPLE, RANKERS, customRanker } from '../../../shared/rank';
 import { BREAKING_OUTLETS, BSKY_DISCOVER, NETWORKS, TECH_MODES } from '../../../shared/social';
 import { DEMO, demoNote } from '../../demo';
+import { searchCard } from './search';
 import { LOOK_OPTIONS, randomLook } from '../coworkers/look';
 import { KOKORO_VOICES } from '../speech/speech';
 import { everyoneInput, everyonePicker } from './everyone';
@@ -316,6 +317,7 @@ export class SettingsPanel {
           <div class="status" data-status="${esc(p.id)}"></div>
         </section>`).join('')}
       <div class="row"><label class="inline">Add<select data-act="add-provider"><option value="">Choose a provider…</option>${TEMPLATES.map((t) => `<option value="${t.key}">${esc(t.name)}</option>`).join('')}</select></label></div>
+      ${searchCard(s.search)}
       <p class="muted small">Local models: start Ollama (<code>ollama serve</code>, then <code>ollama pull llama3.2</code>), LM Studio’s server, or <code>llama-server</code>, then add it here. Small models sometimes ignore the reply format; the game copes and just uses what they say.</p>`;
   }
 
@@ -582,6 +584,7 @@ export class SettingsPanel {
     if (t.dataset.newsPick) { setField(s.news, t.dataset.newsPick, t.value); this.commit('news'); this.render(); return; }
     if (t.dataset.news) { setField(s.news, t.dataset.news, Math.max(+t.min || 1, Math.min(+t.max || 999, +t.value || 0))); if (isChange) this.commit('news'); return; }
     if (t.dataset.g) { setField(s, t.dataset.g, t.value); this.commit('player'); return; }
+    if (t.dataset.search) { setField(s.search, t.dataset.search, t.value.trim()); this.commit('search'); if (t.dataset.search === 'engine') this.render(); return; }
     if (t.dataset.gb) { setField(s, t.dataset.gb, t.checked); this.commit('display'); return; }
     if (t.dataset.audio) { setField(s.audio, t.dataset.audio, +t.value); this.commit('audio'); return; }
     if (t.dataset.act === 'add-provider' && t.value) {
